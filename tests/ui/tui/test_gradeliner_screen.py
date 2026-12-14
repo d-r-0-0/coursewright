@@ -187,10 +187,19 @@ async def wait_for_confirm_modal(
     app: GradeLinerTestApp,
     pilot,
 ) -> ConfirmModal:
-    """Wait until ConfirmModal is active on the screen stack."""
+    """Wait until ConfirmModal is active *and laid out*, so it can be clicked.
+
+    The modal becomes ``app.screen`` before its buttons have a size.  A
+    ``pilot.click("#confirm-yes")`` in that gap lands on an empty region
+    and silently misses -- which a slow CI runner (Windows) hit.  So wait
+    until the yes button occupies real space on screen.
+    """
     for _attempt_index in range(40):
-        if isinstance(app.screen, ConfirmModal):
-            return app.screen
+        active_screen = app.screen
+        if isinstance(active_screen, ConfirmModal):
+            yes_buttons = active_screen.query("#confirm-yes")
+            if yes_buttons and yes_buttons.first().region.area > 0:
+                return active_screen
         await pilot.pause(0.05)
     raise AssertionError(f"Expected ConfirmModal, got {type(app.screen).__name__}")
 
