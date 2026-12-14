@@ -14,7 +14,6 @@ Dependencies: TUI-2 (CourseListScreen), TUI-9 (SelectionTable widget).
 
 from __future__ import annotations
 
-import logging
 from pathlib import Path
 
 from textual import work
@@ -28,6 +27,9 @@ from coursewright.core.canvas.safe_write import (
     WriteFailedError,
     create_safe_canvas_writer,
 )
+from coursewright.ta.grading.missing_submissions import (
+    summarize_missing_submissions_by_assignment,
+)
 from coursewright.ui.tui.screens.base import CoursewrightScreen
 from coursewright.ui.tui.state import AppState
 from coursewright.ui.tui.widgets.breadcrumb import BreadcrumbHeader
@@ -38,8 +40,6 @@ from coursewright.ui.tui.widgets.selection_table import (
     SelectionTable,
 )
 from coursewright.ui.tui.widgets.transmission_modal import TransmissionModal
-
-logger = logging.getLogger(__name__)
 
 # Default template path matches the legacy comment_menu.py location
 DEFAULT_TEMPLATE_PATH = Path("templates") / "missing_submission.md"
@@ -256,8 +256,8 @@ class BulkCommentScreen(CoursewrightScreen):
             )
             return
 
-        # Build submission summaries (same logic as comment_menu)
-        self._assignment_summaries = _build_submission_summaries(
+        # Who is missing what is library logic (ta/grading/missing_submissions.py).
+        self._assignment_summaries = summarize_missing_submissions_by_assignment(
             canvas_client,
             course_id,
             gradeable_assignments,
@@ -554,70 +554,8 @@ class BulkCommentScreen(CoursewrightScreen):
 
 
 # ------------------------------------------------------------------ #
-#   Module-level helpers (match comment_menu.py logic exactly)
+#   Module-level helpers
 # ------------------------------------------------------------------ #
-
-
-def _build_submission_summaries(
-    canvas_client,
-    course_id: int,
-    assignments: list,
-) -> list[dict]:
-    """For each assignment, fetch submissions and identify students
-    who have not submitted.
-
-    Returns a list of summary dicts with keys:
-        assignment_id, assignment_name, points_possible,
-        total_submissions, missing_count, missing_students
-    """
-    summaries: list[dict] = []
-
-    for assignment in assignments:
-        try:
-            raw_submissions = canvas_client.get_assignment_submissions(
-                course_id,
-                assignment.id,
-            )
-        except Exception:
-            logger.warning(
-                "Could not fetch submissions for %s",
-                assignment.name,
-            )
-            continue
-
-        # Identify missing: no submitted_at and no grade
-        missing_students: list[dict] = []
-        total_count = 0
-
-        for sub in raw_submissions:
-            # Skip the "Test Student" placeholder Canvas includes
-            if not sub.user_id:
-                continue
-            total_count += 1
-
-            has_grade = sub.grade is not None
-            has_submission = sub.submitted_at is not None
-
-            if not has_submission and not has_grade:
-                missing_students.append(
-                    {
-                        "user_id": sub.user_id,
-                        "name": sub.student_name,
-                    }
-                )
-
-        summaries.append(
-            {
-                "assignment_id": assignment.id,
-                "assignment_name": assignment.name,
-                "points_possible": assignment.points_possible,
-                "total_submissions": total_count,
-                "missing_count": len(missing_students),
-                "missing_students": missing_students,
-            }
-        )
-
-    return summaries
 
 
 def _load_comment_template_text() -> str:
