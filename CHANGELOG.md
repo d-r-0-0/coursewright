@@ -6,6 +6,8 @@ pre-1.0.
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-14
+
 ### Added
 
 - Unified public documentation for installation, authentication, private
