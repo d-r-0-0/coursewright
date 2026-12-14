@@ -48,12 +48,16 @@ No secrets go in the environment; trusted publishing needs none.
 1. Bump the version in **both** `pyproject.toml` and
    `src/coursewright/__init__.py`, and date the `CHANGELOG.md` section.
    The gate's `version` stage fails if the two files disagree.
-2. Merge the release pull request into `main` with CI green.
-3. Rehearse locally (optional, needs the dev extra):
+2. Merge the release pull request into `main` and wait for CI on the
+   merge commit to pass.  CI's install matrix is what proves the wheel
+   installs on every platform; the publish job does not repeat it.
+3. Rehearse locally (optional, in a fresh virtual environment):
 
    ```bash
+   python -m pip install --require-hashes -r cantrips/requirements-release.txt
+   python -m pip install -e .
    python cantrips/check_release_version.py --tag v0.3.0
-   python -m build
+   python -m build --no-isolation
    python -m twine check --strict dist/*
    python cantrips/check_wheel_install.py --dist dist
    ```
@@ -66,8 +70,9 @@ No secrets go in the environment; trusted publishing needs none.
    ```
 
 5. In **Actions → Publish to PyPI**, review and approve the `pypi`
-   deployment.  The job checks the tag against the version files,
-   builds, checks and test-installs the wheel, then uploads.
+   deployment.  The job installs its hash-pinned tools
+   (`cantrips/requirements-release.txt`), checks the tag against the
+   version files, builds, checks the metadata, then uploads.
 
 PyPI never accepts the same version twice, even after a deletion.  If
 an upload fails after the files went up, fix forward with a new

@@ -213,6 +213,22 @@ def test_only_the_tag_triggered_publish_job_can_mint_identity_tokens() -> None:
     assert publish_triggers == {"push": {"tags": ["v*"]}}
 
 
+def test_publish_job_installs_only_hash_pinned_packages() -> None:
+    # Every step of the publish job could mint an upload token, so any
+    # package it installs must be pinned by hash.
+    publish_workflow = yaml.safe_load(
+        (REPO_ROOT / ".github" / "workflows" / "publish.yml").read_text(encoding="utf-8")
+    )
+    install_commands = [
+        step["run"]
+        for step in publish_workflow["jobs"]["publish"]["steps"]
+        if "pip install" in step.get("run", "")
+    ]
+    assert install_commands, "expected the publish job to install its tools"
+    for install_command in install_commands:
+        assert "--require-hashes" in install_command, install_command
+
+
 def test_ci_matrix_tests_every_python_the_package_claims_to_support() -> None:
     with (REPO_ROOT / "pyproject.toml").open("rb") as pyproject_file:
         classifiers = tomllib.load(pyproject_file)["project"]["classifiers"]
