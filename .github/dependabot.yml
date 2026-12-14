@@ -8,6 +8,13 @@ updates:
       interval: weekly
     open-pull-requests-limit: 5
 
+  # The hash-pinned release tools used by the publish workflow.
+  - package-ecosystem: pip
+    directory: /cantrips
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+
   # ── GitHub Actions ────────────────────────────────────────────
   - package-ecosystem: github-actions
     directory: /
