@@ -3,8 +3,7 @@
 ``test_course_list_screen.py`` swaps the tool screens for recording
 stand-ins so it can test routing on its own.  These tests do the
 opposite: they start from a real ``CourseListScreen`` and check that each
-shortcut pushes the concrete, ported screen, not a stand-in and not the
-"not available in this build yet" notice.
+shortcut pushes the concrete, ported screen, not a stand-in.
 
 Canvas is a ``MagicMock`` that returns empty lists, and ``HOME`` points
 at an empty folder so screens that look in Downloads for an export find
@@ -99,8 +98,6 @@ async def test_tools_shortcut_pushes_its_concrete_screen(key, screen_class):
         )
         pushed = find_screen(app, screen_class)
         assert pushed.app_state.current_course.id == 42
-        notices = [str(note.message) for note in app._notifications]
-        assert not any("not available in this build" in notice for notice in notices)
 
 
 @pytest.mark.asyncio

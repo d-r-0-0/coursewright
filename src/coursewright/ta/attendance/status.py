@@ -13,6 +13,11 @@ from typing import Any
 
 from coursewright.core.canvas.client import CanvasClient
 
+# How many days of Canvas activity count as "recently active" when no
+# other window is asked for.  Named once here so the library and every
+# screen that reloads a report agree on the same default.
+DEFAULT_ATTENDANCE_LOOKBACK_DAYS = 14
+
 
 @dataclass
 class AttendanceStudentRecord:
@@ -97,7 +102,7 @@ def _status_from_last_seen(
 def check_attendance(
     canvas_client: CanvasClient,
     course_id: int,
-    lookback_days: int = 14,
+    lookback_days: int = DEFAULT_ATTENDANCE_LOOKBACK_DAYS,
     progress_callback: Callable[[str], None] | None = None,
 ) -> AttendanceReport:
     """Build a per-student attendance view from Canvas activity signals.

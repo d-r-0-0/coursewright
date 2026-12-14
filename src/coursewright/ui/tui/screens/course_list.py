@@ -41,10 +41,12 @@ from coursewright.ui.tui.widgets.help_bar import HelpBar
 from coursewright.ui.tui.widgets.input_modal import InputModal
 from coursewright.ui.tui.widgets.transmission_modal import TransmissionModal
 
-# Workflow screens the Tools shortcuts open.  The list screen imports
-# each one only when its key is pressed (they are large and pull in
-# Canvas-backed workers), and if a screen module is ever missing from a
-# build it says so plainly instead of the key silently doing nothing.
+# Workflow screens the Tools shortcuts open, as (module, class name).
+# The list screen imports each one only when its key is pressed: the
+# screens are large and pull in Canvas-backed workers, so importing
+# them all up front would slow down start-up for no benefit.
+# Every screen named here exists; ``tests/ui/tui/test_course_list_screen.py``
+# checks that each entry imports to the class it names.
 TOOL_SCREEN_LOCATIONS: dict[str, tuple[str, str]] = {
     "discussions": ("coursewright.ui.tui.screens.discussion_list", "DiscussionListScreen"),
     "gradeliner": ("coursewright.ui.tui.screens.gradeliner", "GradeLinerScreen"),
@@ -60,21 +62,16 @@ BACKGROUND_PARTICIPATION_KEY = "participation"
 BACKGROUND_AVERAGE_GRADE_KEY = "average grade"
 
 
-def find_tool_screen_class(tool_name: str) -> type | None:
-    """Return the screen class for ``tool_name``, or ``None`` if not yet ported.
+def find_tool_screen_class(tool_name: str) -> type:
+    """Import and return the screen class for the Tools shortcut ``tool_name``.
 
-    Only a missing *screen module* counts as "not yet ported".  An
-    import error from inside an existing screen is a real bug and is
-    allowed to surface.
+    The import happens on first use only (see ``TOOL_SCREEN_LOCATIONS``).
+    Any import error is a real bug in that screen and is allowed to
+    surface rather than being hidden behind a friendly message.
     """
     module_name, class_name = TOOL_SCREEN_LOCATIONS[tool_name]
-    try:
-        module = importlib.import_module(module_name)
-    except ModuleNotFoundError as missing:
-        if missing.name == module_name:
-            return None
-        raise missing from None
-    return getattr(module, class_name)
+    screen_module = importlib.import_module(module_name)
+    return getattr(screen_module, class_name)
 
 
 @dataclass
@@ -1133,21 +1130,10 @@ class CourseListScreen(CoursewrightScreen):
             self._load_or_render_grading_todo(course, force_refresh=True)
 
     def _open_tool_screen(self, tool_name: str) -> None:
-        """Push the workflow screen for ``tool_name`` for the highlighted course.
-
-        When that screen has not been ported yet the user is told so
-        instead of the key silently doing nothing.
-        """
+        """Push the workflow screen for ``tool_name`` for the highlighted course."""
         if not self._resolve_current_course():
             return  # No courses to select
         screen_class = find_tool_screen_class(tool_name)
-        if screen_class is None:
-            self.notify(
-                f"The {tool_name} screen is not available in this build yet.",
-                title="Coming soon",
-                severity="warning",
-            )
-            return
         self.app.push_screen(screen_class(self.app_state))
 
     def action_open_discussions(self) -> None:
@@ -1200,13 +1186,6 @@ class CourseListScreen(CoursewrightScreen):
         """Start loading attendance data for the selected course."""
         if not self._resolve_current_course():
             return
-        if find_tool_screen_class("attendance") is None:
-            self.notify(
-                "The attendance screen is not available in this build yet.",
-                title="Coming soon",
-                severity="warning",
-            )
-            return
         self._load_attendance_report()
 
     @work(thread=True)
@@ -1219,39 +1198,28 @@ class CourseListScreen(CoursewrightScreen):
         to avoid flicker.  On success the modal is dismissed and
         AttendanceScreen is pushed.  On failure the modal stays open in
         error state so the user can read the message before pressing Escape.
+
+        The fetch itself, and the progress filtering, are shared with the
+        attendance screen's own refresh key; see
+        ``attendance.fetch_attendance_report_showing_progress``.
         """
-        from coursewright.ta.attendance.status import check_attendance
+        # Imported inside the worker, like the screen itself, so the
+        # attendance module loads only when ``a`` is pressed.
+        from coursewright.ui.tui.screens.attendance import (
+            fetch_attendance_report_showing_progress,
+        )
 
         attendance_screen_class = find_tool_screen_class("attendance")
 
         transmission_modal = TransmissionModal("Loading attendance data from Canvas…")
         self.app.call_from_thread(self.app.push_screen, transmission_modal)
 
-        def _relay_progress(message: str) -> None:
-            """Forward milestone messages to the modal status line.
-
-            Per-page pagination messages (e.g. "page 3 (300 records)")
-            and per-discussion messages are suppressed — they fire too fast
-            and would thrash the status line.  High-level milestone messages
-            like "Loading enrolled students…" or "Indexed 1200 submissions"
-            are shown so the user knows where we are.
-            """
-            if "page " in message and "records)" in message:
-                return
-            if "Scanning discussion " in message:
-                return
-            self.app.call_from_thread(
-                transmission_modal.update_status_text,
-                escape(message),
-            )
-
         try:
-            course_id = self.app_state.current_course.id
-            canvas_client = self.app_state.canvas_client
-            report = check_attendance(
-                canvas_client,
-                course_id,
-                progress_callback=_relay_progress,
+            report = fetch_attendance_report_showing_progress(
+                app=self.app,
+                transmission_modal=transmission_modal,
+                canvas_client=self.app_state.canvas_client,
+                course_id=self.app_state.current_course.id,
             )
             # Dismiss modal then immediately push AttendanceScreen.
             # The two call_from_thread calls are queued in order on the
