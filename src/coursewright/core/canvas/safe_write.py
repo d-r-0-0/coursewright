@@ -82,7 +82,7 @@ def write_backup(
     The file is opened exclusively so an earlier backup is never overwritten.
     Two backups can share a timestamp -- Windows advances its clock in steps
     of about 15 ms, so a fast batch of writes reads the same microsecond --
-    and the later one then gets a numbered name (see
+    and the later one then gets a numbered timestamp (see
     :func:`_create_unused_backup_file`) instead of failing.
 
     Raises:
@@ -90,7 +90,7 @@ def write_backup(
     """
     moment = now or datetime.now()  # noqa: DTZ005 - local wall-clock stamp for a file name
     safe_operation = re.sub(r"[^A-Za-z0-9_-]+", "-", operation)
-    file_stem = f"{moment:%Y%m%d-%H%M%S-%f}_{safe_operation}"
+    timestamp_text = f"{moment:%Y%m%d-%H%M%S-%f}"
     record = {
         "operation": operation,
         "target": target,
@@ -104,7 +104,9 @@ def write_backup(
         backup_text = json.dumps(record, indent=2, ensure_ascii=False)
         backup_directory = Path(backup_directory)
         backup_directory.mkdir(parents=True, exist_ok=True)
-        backup_path = _create_unused_backup_file(backup_directory, file_stem, backup_text)
+        backup_path = _create_unused_backup_file(
+            backup_directory, timestamp_text, safe_operation, backup_text
+        )
     except (OSError, TypeError, ValueError) as err:
         raise BackupFailedError(
             f"Backup for {operation} on {target} failed ({err}); nothing was written to Canvas."
@@ -117,13 +119,21 @@ def write_backup(
 MAXIMUM_BACKUP_NAME_ATTEMPTS = 1000
 
 
-def _create_unused_backup_file(backup_directory: Path, file_stem: str, backup_text: str) -> Path:
+def _create_unused_backup_file(
+    backup_directory: Path,
+    timestamp_text: str,
+    safe_operation: str,
+    backup_text: str,
+) -> Path:
     """Write ``backup_text`` to a new file and return its path.
 
-    The first choice is ``<stem>.json``.  If that name is taken, the next
-    choices are ``<stem>-1.json``, ``<stem>-2.json`` and so on.  Each file
-    is opened in exclusive-create mode (``"x"``), so an existing backup is
-    never overwritten, even by another process racing for the same name.
+    The first choice is ``<timestamp>_<operation>.json``.  If that name is
+    taken, the number goes on the timestamp -- ``<timestamp>-1_<operation>
+    .json``, then ``-2`` and so on -- so every backup still ends in
+    ``_<operation>.json`` and ``glob("*_submit_grade.json")`` finds them
+    all.  Each file is opened in exclusive-create mode (``"x"``), so an
+    existing backup is never overwritten, even by another process racing
+    for the same name.
 
     Raises:
         FileExistsError: every candidate name up to the bound is taken.
@@ -131,7 +141,7 @@ def _create_unused_backup_file(backup_directory: Path, file_stem: str, backup_te
     """
     for attempt_number in range(MAXIMUM_BACKUP_NAME_ATTEMPTS):
         name_suffix = "" if attempt_number == 0 else f"-{attempt_number}"
-        candidate_path = backup_directory / f"{file_stem}{name_suffix}.json"
+        candidate_path = backup_directory / f"{timestamp_text}{name_suffix}_{safe_operation}.json"
         try:
             with candidate_path.open("x", encoding="utf-8") as backup_file:
                 backup_file.write(backup_text)
@@ -139,7 +149,8 @@ def _create_unused_backup_file(backup_directory: Path, file_stem: str, backup_te
             continue
         return candidate_path
     raise FileExistsError(
-        f"{MAXIMUM_BACKUP_NAME_ATTEMPTS} backups named {file_stem}*.json already exist"
+        f"{MAXIMUM_BACKUP_NAME_ATTEMPTS} backups from {timestamp_text} "
+        f"for {safe_operation} already exist"
     )
 
 
