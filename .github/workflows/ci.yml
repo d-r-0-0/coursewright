@@ -1,4 +1,14 @@
 # Rules for every workflow: SHA pins, least privilege, no CI-only checks.
+#
+# Two jobs, both built only from commands a contributor can run locally:
+#
+#   verify          the full gate (verify.toml) on one Linux runner.
+#   install-matrix  the platforms and Pythons we promise to support:
+#                   the test suite, then a real wheel installed into a
+#                   fresh virtual environment (cantrips/check_wheel_install.py).
+#
+# The Python versions here must match the "Programming Language ::
+# Python :: 3.x" classifiers in pyproject.toml.
 name: CI
 
 on:
@@ -9,9 +19,19 @@ on:
 
 permissions: {}
 
+# A new push to the same branch or pull request cancels the run it
+# replaces, so nine matrix jobs never queue up behind stale commits.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   verify:
+    # Kept as "verify" so the check name branch protection may require
+    # did not change when the matrix job was added beside it.
+    name: verify
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     permissions:
       contents: read
 
@@ -21,12 +41,12 @@ jobs:
           persist-credentials: false
 
       - name: Set up Python
-        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
 
       - name: Install dependencies
-        run: pip install -e ".[dev]"
+        run: python -m pip install -e ".[dev]"
 
       # One gate, defined in verify.toml. Do not add check steps here:
       # a check that runs only in CI is one contributors cannot run
@@ -34,3 +54,40 @@ jobs:
       # instead of the confirmation.
       - name: Verify
         run: python cantrips/verify.py
+
+  install-matrix:
+    name: install (${{ matrix.operating-system }}, Python ${{ matrix.python-version }})
+    runs-on: ${{ matrix.operating-system }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+
+    strategy:
+      # Report every platform's result, not just the first failure:
+      # "fails on Windows only" is the answer this matrix exists for.
+      fail-fast: false
+      matrix:
+        operating-system: [ubuntu-latest, macos-latest, windows-latest]
+        python-version: ["3.11", "3.12", "3.13"]
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install dependencies
+        run: python -m pip install -e ".[dev]"
+
+      # The same test stage the gate runs, on this platform and Python.
+      - name: Test
+        run: python cantrips/verify.py --only test
+
+      # Build the wheel and install it the way a user would, without
+      # src/ on the path, then run the installed command.
+      - name: Check the wheel installs
+        run: python cantrips/check_wheel_install.py
