@@ -22,6 +22,15 @@ course, require a token, or include student identifiers. Tests for a Canvas
 write should prove the dry-run path, the explicit execution path, and backup
 handling separately.
 
+`tests/contract/` holds the Canvas write-path contract tests. They run the
+real `coursewright` command and the real `CanvasClient` against an in-process
+fake Canvas (`fake_canvas_server.py`, a `requests` transport adapter, so no
+socket is opened). Every command that can write to Canvas is checked for the
+same two promises in `write_contract.py`: a dry run sends no write and saves
+no backup, and with `--execute` each write arrives only after a backup naming
+that object, holding its previous state, is already on disk. A new write path
+gets a `test_contract_<command>.py` there.
+
 The documentation-command regression test invokes `--help` on each documented
 command path and option. Help must exit successfully without a network call;
 this keeps the published command examples coupled to the real Typer tree.
