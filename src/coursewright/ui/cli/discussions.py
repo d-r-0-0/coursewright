@@ -932,7 +932,20 @@ def submit_grades(
         if successful > 0:
             console.print(f"[green]Successfully submitted {successful} grades[/green]")
         if failed > 0:
-            console.print(f"[red]Failed to submit {failed} grades[/red]")
+            # The gradebook keeps going after a refused grade so one bad
+            # row does not block the rest.  The command must still end
+            # honestly: say so plainly and exit 1, so a script that runs
+            # submit-grades can tell that Canvas did not take every grade
+            # (AGENTS.md 3.11, no silent failures).
+            console.print(
+                Panel(
+                    f"Failed to submit {failed} grades; the other {successful} were "
+                    "written.\nCheck the gradebook before re-running this command.",
+                    title="[red]Grade submission incomplete[/red]",
+                    border_style="red",
+                )
+            )
+            raise typer.Exit(1)
         console.print("\nGrade submission complete!")
 
     except typer.Exit:

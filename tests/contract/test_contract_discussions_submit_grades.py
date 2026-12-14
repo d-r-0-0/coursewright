@@ -144,5 +144,23 @@ def test_submit_grades_refused_write_is_reported(fake_canvas, run_coursewright) 
     result = run_coursewright([*SUBMIT_GRADES_ARGUMENTS, "--execute", "--confirm"])
 
     # submit-grades counts each refused grade and carries on with the rest,
-    # so the promise is that the failures are shown, never swallowed.
+    # so the promise is that the failures are shown, never swallowed, and
+    # that the exit code tells a wrapping script the run was incomplete.
     assert f"Failed to submit {len(ENROLLED_STUDENT_IDS)} grades" in result.output
+    assert "Grade submission complete!" not in result.output
+    assert result.exit_code == 1, "a refused Canvas write must fail the command"
+
+
+def test_submit_grades_partly_refused_run_still_fails(fake_canvas, run_coursewright) -> None:
+    arrange_graded_discussion(fake_canvas)
+    fake_canvas.refuse_writes = True
+    fake_canvas.writes_to_accept_before_refusing = 1
+
+    result = run_coursewright([*SUBMIT_GRADES_ARGUMENTS, "--execute", "--confirm"])
+
+    # One grade landed and one was refused.  A mostly successful run is
+    # still an incomplete one, so it must not exit 0.
+    refused_grade_count = len(ENROLLED_STUDENT_IDS) - 1
+    assert "Successfully submitted 1 grades" in result.output
+    assert f"Failed to submit {refused_grade_count} grades" in result.output
+    assert result.exit_code == 1
