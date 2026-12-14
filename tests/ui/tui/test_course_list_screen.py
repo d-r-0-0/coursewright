@@ -156,37 +156,15 @@ async def test_zybooks_tool_does_not_open_without_a_course(monkeypatch):
         assert isinstance(app.screen, CourseListScreen)
 
 
-@pytest.mark.asyncio
-async def test_tool_shortcut_says_so_when_its_screen_is_not_ported_yet(monkeypatch):
-    """A key for a screen that has not landed explains itself, not a silent no-op.
-
-    Every Tools screen is ported now, so the test points one shortcut at
-    a module that does not exist to keep the fallback covered.
-    """
-    monkeypatch.setitem(
-        TOOL_SCREEN_LOCATIONS,
-        "discussions",
-        ("coursewright.ui.tui.screens.not_a_real_screen", "MissingScreen"),
-    )
-    state = AppState()
-    state.filtered_courses = [create_mock_course(42, "Any Course")]
-    app = CourseListTestApp(state)
-    async with app.run_test() as pilot:
-        await pilot.pause()
-        screen = await wait_for_course_list_screen(app, pilot)
-        await pilot.press("d")
-        await pilot.pause()
-        assert app.screen is screen
-        notifications = [str(note.message) for note in app._notifications]
-        assert any("not available in this build yet" in text for text in notifications)
-
-
 @pytest.mark.parametrize("tool_name", sorted(TOOL_SCREEN_LOCATIONS))
 def test_every_tools_shortcut_resolves_to_its_ported_screen(tool_name):
-    """No Tools shortcut falls back to "not available in this build yet"."""
+    """Every entry in TOOL_SCREEN_LOCATIONS imports to the class it names.
+
+    The course list has no "screen not available" fallback, so this test
+    is what guarantees that every Tools shortcut has a real screen.
+    """
     module_name, class_name = TOOL_SCREEN_LOCATIONS[tool_name]
     screen_class = find_tool_screen_class(tool_name)
-    assert screen_class is not None, f"{tool_name} has no screen"
     assert screen_class.__name__ == class_name
     assert screen_class.__module__ == module_name
 
