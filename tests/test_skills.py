@@ -120,6 +120,10 @@ def test_there_is_a_skill_for_each_named_capability() -> None:
         "rubric-audit",
         "five-phase-build",
         "unit-pipeline",
+        "organize-units",
+        "create-discussions",
+        "convert-files",
+        "lecture-media",
     }
     assert expected <= {skill_file.parent.name for skill_file in SKILL_FILES}
 
