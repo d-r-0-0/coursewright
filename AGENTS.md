@@ -10,7 +10,7 @@ TA) and COURSE_BUILDER (the designer).
 | --- | --- |
 | `docs/HOUSE_STYLE.md` | API client model, Downloads-first, remote activity |
 | `docs/PORTING.md` | How a module is ported and reviewed |
-| `docs/MODULE_MAP.md` | What lands where, and its status |
+| `docs/MODULE_MAP.md` | Architecture guide: what each layer does |
 
 **Stack:** Python 3.11+, Typer + Rich + Textual, Pydantic v2, Canvas
 REST API, keyring, pytest, ruff.
@@ -68,8 +68,10 @@ tests/      mirrors src/coursewright/
 - **3.16 Remote activity is visible** — Every remote round trip
   publishes a traffic event from the client's single request choke
   point, and `ui/` renders it (`docs/HOUSE_STYLE.md` §3).
-- **3.17 Local only** — Never push.  The repo stays local until its
-  owner publishes it.
+- **3.17 Public repository** — The repo is public on GitHub.  Work
+  on a branch and land it through a pull request; never push to
+  `main` or force-push shared history.  Every commit, branch and PR
+  is published, so rule 3.13 applies to all of them.
 
 ## 4. Key Commands
 

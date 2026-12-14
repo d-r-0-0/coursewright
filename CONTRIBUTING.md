@@ -19,8 +19,8 @@ text.
    ```
 
 Keep each commit small (under 300 changed lines), descriptive, and focused on
-one coherent change. Do not push from an automated worktree; a maintainer owns
-publication.
+one coherent change. Push to a branch and open a pull request; never push to
+`main` directly. The repository is public, so everything you push is visible.
 
 ## Licensing and CLA
 
