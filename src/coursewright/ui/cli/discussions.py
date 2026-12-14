@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import contextlib
 import re
-from datetime import UTC, datetime
 
 import typer
 from rich.console import Console
@@ -16,6 +15,7 @@ from coursewright.core.canvas import create_canvas_client, create_safe_canvas_wr
 from coursewright.core.config import AppConfig, ExportFormat
 from coursewright.core.config.manager import resolve_workspace_directory
 from coursewright.core.export import CSVExporter, ExcelExporter, MarkdownExporter
+from coursewright.ta.discussions.lateness import is_late_submission
 from coursewright.ta.grading.analyzer import DiscussionAnalyzer
 from coursewright.ta.grading.gradebook import GradebookManager
 from coursewright.ta.grading.scores import (
@@ -64,41 +64,6 @@ def get_course_id(config: AppConfig, course_id: int | None) -> int | None:
         "[yellow]coursewright ta courses select COURSE_ID[/yellow][/cyan]"
     )
     return None
-
-
-def is_late_submission(participation, assignment, discussion) -> bool:
-    """Detect if a student submitted their discussion posts late."""
-    due_date = None
-
-    if assignment and "due_at" in assignment and assignment["due_at"]:
-        due_date_str = assignment["due_at"]
-        with contextlib.suppress(ValueError, AttributeError):
-            due_date = datetime.fromisoformat(due_date_str.replace("Z", "+00:00"))
-
-    if not due_date and discussion and hasattr(discussion, "lock_at") and discussion.lock_at:
-        due_date = discussion.lock_at
-
-    if not due_date:
-        return False
-
-    if due_date.tzinfo is None:
-        due_date = due_date.replace(tzinfo=UTC)
-
-    if participation.first_post_date:
-        first_post = participation.first_post_date
-        if first_post.tzinfo is None:
-            first_post = first_post.replace(tzinfo=UTC)
-        if first_post > due_date:
-            return True
-
-    if participation.last_post_date:
-        last_post = participation.last_post_date
-        if last_post.tzinfo is None:
-            last_post = last_post.replace(tzinfo=UTC)
-        if last_post > due_date:
-            return True
-
-    return False
 
 
 def prompt_for_course(canvas_client) -> int | None:
