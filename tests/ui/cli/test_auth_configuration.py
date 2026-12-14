@@ -28,7 +28,7 @@ def test_canvas_commands_use_shared_credential_resolution(module, tmp_path, monk
     )
 
 
-@pytest.mark.parametrize("route", [["tui"], ["menu"], ["interactive", "menu"]])
+@pytest.mark.parametrize("route", [["tui"]])
 def test_tui_routes_keep_selected_configuration(route, tmp_path, monkeypatch):
     selected_file = tmp_path / "selected.yaml"
     config = AppConfig(workspace=str(tmp_path / "private"))

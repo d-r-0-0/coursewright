@@ -43,17 +43,9 @@ from coursewright.ui.cli.zybooks_import import zybooks_import_command
 
 console = Console()
 
-interactive_app = typer.Typer(
-    name="interactive",
-    help="Deprecated compatibility routes for the former TA interactive menu.",
-)
-
-
 def register_ta_commands(ta_app: typer.Typer) -> None:
     """Register the top-level TA commands on ``ta_app``."""
-    ta_app.add_typer(interactive_app, name="interactive")
     ta_app.command("start")(start)
-    ta_app.command("menu")(menu)
     ta_app.command("status")(status)
     ta_app.command("setup")(setup)
     ta_app.command(
@@ -163,31 +155,6 @@ def start(ctx: typer.Context) -> None:
     from coursewright.ui.tui.app import run_tui
 
     run_tui(config=config, config_file=obj.get("config_file", "config.yaml"))
-
-
-def _show_menu_deprecation_notice() -> None:
-    """Explain that a legacy TA menu route now opens the Textual application."""
-    console.print(
-        Panel(
-            "This compatibility route is deprecated and will be removed in a future "
-            "release. Launch the Textual application directly with "
-            "[cyan]coursewright ta start[/cyan].",
-            title="[yellow]Interactive menu moved[/yellow]",
-            border_style="yellow",
-        )
-    )
-
-
-def menu(ctx: typer.Context) -> None:
-    """Deprecated: launch the TA app; use ``coursewright ta start`` instead."""
-    _show_menu_deprecation_notice()
-    start(ctx)
-
-
-@interactive_app.command("menu")
-def interactive_menu(ctx: typer.Context) -> None:
-    """Deprecated: launch the TA app; use ``coursewright ta start`` instead."""
-    menu(ctx)
 
 
 def status(ctx: typer.Context) -> None:
