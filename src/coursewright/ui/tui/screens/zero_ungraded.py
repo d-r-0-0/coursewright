@@ -384,10 +384,6 @@ class ZeroUngradedScreen(CoursewrightScreen):
         self.query_one("#zero-loader").display = True
         self.query_one("#zero-table", DataTable).display = False
 
-    def _hide_loader(self) -> None:
-        """Hide the loading indicator (table reveal handled by _populate_table)."""
-        self.query_one("#zero-loader").display = False
-
     def _trigger_reload(self) -> None:
         """Kick off another background fetch to refresh the assignment list.
 

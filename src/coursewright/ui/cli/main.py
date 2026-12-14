@@ -51,13 +51,8 @@ ta_app = typer.Typer(
     help="Run a live course: discussions, grading, imports.", invoke_without_command=True
 )
 design_app = typer.Typer(help="Build a course: the five-phase framework.")
-interactive_app = typer.Typer(
-    name="interactive",
-    help="Deprecated compatibility routes for the former interactive menu.",
-)
 app.add_typer(ta_app, name="ta")
 app.add_typer(design_app, name="design")
-app.add_typer(interactive_app, name="interactive")
 app.add_typer(auth_app, name="auth", help="Authentication management")
 app.add_typer(config_app, name="config", help="Configuration management")
 
@@ -144,32 +139,6 @@ def launch_tui(context: typer.Context) -> None:
 
     obj = context.obj or {}
     run_tui(config=obj.get("config"), config_file=obj.get("config_file", "config.yaml"))
-
-
-def show_menu_deprecation_notice(replacement_command: str) -> None:
-    """Explain that a legacy menu route now opens the Textual application."""
-    console.print(
-        Panel(
-            "This compatibility route is deprecated and will be removed in a future "
-            "release. Launch the Textual application directly with "
-            f"[cyan]{replacement_command}[/cyan].",
-            title="[yellow]Interactive menu moved[/yellow]",
-            border_style="yellow",
-        )
-    )
-
-
-@app.command("menu")
-def menu(context: typer.Context) -> None:
-    """Deprecated: open the Textual app; use ``coursewright tui`` instead."""
-    show_menu_deprecation_notice("coursewright tui")
-    launch_tui(context)
-
-
-@interactive_app.command("menu")
-def interactive_menu(context: typer.Context) -> None:
-    """Deprecated: open the Textual app; use ``coursewright tui`` instead."""
-    menu(context)
 
 
 def load_rubric_or_exit(rubric_id: str, config: AppConfig | None = None) -> Rubric:

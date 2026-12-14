@@ -16,7 +16,6 @@ from __future__ import annotations
 import importlib
 from collections.abc import Callable
 from contextlib import suppress
-from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
 from rich.markup import escape
@@ -32,6 +31,12 @@ from textual.worker import Worker, WorkerState
 from coursewright.core.config.semester import (
     detect_current_semester,
     semester_matches_term,
+)
+from coursewright.ta.grading.grading_todo import (
+    GradingTodoEntry,
+    build_grading_todo_entries,
+    count_ungraded_submissions_by_assignment,
+    select_past_due_published_assignments,
 )
 from coursewright.ui.tui.screens.base import CoursewrightScreen
 from coursewright.ui.tui.screens.semester_picker import SemesterPickerScreen
@@ -72,15 +77,6 @@ def find_tool_screen_class(tool_name: str) -> type:
     module_name, class_name = TOOL_SCREEN_LOCATIONS[tool_name]
     screen_module = importlib.import_module(module_name)
     return getattr(screen_module, class_name)
-
-
-@dataclass
-class GradingTodoEntry:
-    """One past-due assignment row for the course-list grading to-do panel."""
-
-    assignment_name: str
-    due_at: datetime
-    ungraded_count: int
 
 
 class ShortcutLink(Static):
@@ -245,7 +241,6 @@ class CourseListScreen(CoursewrightScreen):
         self._grading_todo_cache_ttl = timedelta(minutes=5)
         self._grading_todo_request_id = 0
         self._latest_grading_todo_request_id = 0
-        self._latest_grading_todo_course_id: int | None = None
         self._grading_todo_transmission_modal: TransmissionModal | None = None
         # Quiet background Canvas fetches currently running, by key.
         self._background_activity: dict[str, str] = {}
@@ -644,7 +639,6 @@ class CourseListScreen(CoursewrightScreen):
         self._grading_todo_request_id += 1
         request_id = self._grading_todo_request_id
         self._latest_grading_todo_request_id = request_id
-        self._latest_grading_todo_course_id = course_id
         self._show_grading_todo_transmission_modal(course)
         self.run_worker(
             self._load_grading_todo(course_id, request_id),
@@ -695,27 +689,14 @@ class CourseListScreen(CoursewrightScreen):
         except Exception as load_error:
             return (request_id, course_id, [], str(load_error))
 
-        now = datetime.now(UTC)
-        past_due_assignments: list[tuple[object, datetime]] = []
-
-        for assignment in assignments:
-            due_at = getattr(assignment, "due_at", None)
-            if due_at is None:
-                continue
-
-            if due_at.tzinfo is None:
-                due_at = due_at.replace(tzinfo=UTC)
-
-            if due_at >= now:
-                continue
-
-            if not getattr(assignment, "published", True):
-                continue
-
-            past_due_assignments.append((assignment, due_at))
-
+        # Deciding which assignments are past due and which submissions
+        # still need a grade is library logic (ta/grading/grading_todo.py);
+        # this screen only fetches from Canvas and paints the result.
+        past_due_assignments = select_past_due_published_assignments(
+            assignments, current_time_in_utc=datetime.now(UTC)
+        )
         past_due_assignment_ids = [
-            getattr(assignment, "id", None) for assignment, _due_at in past_due_assignments
+            getattr(past_due.assignment, "id", None) for past_due in past_due_assignments
         ]
         try:
             submissions = self.app_state.canvas_client.get_active_submissions_for_assignments(
@@ -725,41 +706,10 @@ class CourseListScreen(CoursewrightScreen):
         except Exception as load_error:
             return (request_id, course_id, [], f"Could not load grades: {load_error}")
 
-        # A student still needs a grade when Canvas has neither a score nor a
-        # grade and the instructor has not excused them.  Submission status is
-        # deliberately ignored so externally graded work shows up even when
-        # students never submit anything in Canvas.
-        ungraded_count_by_assignment_id: dict[int, int] = {}
-        for submission in submissions:
-            is_excused = bool(getattr(submission, "excused", False))
-            has_score = getattr(submission, "score", None) is not None
-            has_grade = bool(str(getattr(submission, "grade", None) or "").strip())
-            if is_excused or has_score or has_grade:
-                continue
-            assignment_id = getattr(submission, "assignment_id", None)
-            ungraded_count_by_assignment_id[assignment_id] = (
-                ungraded_count_by_assignment_id.get(assignment_id, 0) + 1
-            )
-
-        todo_entries: list[GradingTodoEntry] = []
-        for assignment, due_at in past_due_assignments:
-            ungraded_count = ungraded_count_by_assignment_id.get(getattr(assignment, "id", None), 0)
-            if ungraded_count == 0:
-                continue
-
-            todo_entries.append(
-                GradingTodoEntry(
-                    assignment_name=getattr(assignment, "name", "Unnamed Assignment"),
-                    due_at=due_at,
-                    ungraded_count=ungraded_count,
-                )
-            )
-
-        # Most recent due date first, then assignment name, so a unit's items
-        # stay grouped in a predictable order.
-        # Two stable sorts: name ascending, then due date descending.
-        todo_entries.sort(key=lambda item: item.assignment_name.casefold())
-        todo_entries.sort(key=lambda item: item.due_at, reverse=True)
+        todo_entries = build_grading_todo_entries(
+            past_due_assignments,
+            count_ungraded_submissions_by_assignment(submissions),
+        )
         return (request_id, course_id, todo_entries, None)
 
     def on_worker_state_changed(self, event: Worker.StateChanged) -> None:

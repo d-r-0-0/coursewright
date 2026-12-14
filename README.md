@@ -85,9 +85,9 @@ coursewright design --help
 coursewright design diagnose run 1001
 ```
 
-`coursewright tui` opens the full Textual application directly. The older
-`coursewright menu` and `coursewright ta menu` routes still work but are
-deprecated.
+`coursewright tui` opens the full Textual application directly, and
+`coursewright ta start` checks your Canvas and LLM connections first and
+then opens it.
 
 ## What the CLI looks like
 

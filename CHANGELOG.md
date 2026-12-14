@@ -24,6 +24,15 @@ pre-1.0.
   best labs count toward the lab grade. The default stays five; each unit
   mapping remembers its own value.
 
+### Removed
+
+- The deprecated `coursewright menu`, `coursewright interactive menu`,
+  `coursewright ta menu` and `coursewright ta interactive menu` routes. Use
+  `coursewright tui` to open the Textual application, or
+  `coursewright ta start` to check connections first and then open it.
+- The unreachable weekly grading-status TUI screen; the course list's
+  Grading To-Do panel covers the same need.
+
 ### Fixed
 
 - NetAcad import no longer turns blank export cells into zeros. A blank cell

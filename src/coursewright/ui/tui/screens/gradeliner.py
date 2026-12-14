@@ -219,7 +219,6 @@ class GradeLinerScreen(CoursewrightScreen):
     def __init__(self, app_state: AppState) -> None:
         super().__init__()
         self.app_state = app_state
-        self._selected_file: Path | None = None
         self._orchestrator: GradeLinerUpper | None = None
         self._coverage_entries: list[dict] = []
         self._selected_assignment_ids: set[int] = set()
@@ -289,7 +288,6 @@ class GradeLinerScreen(CoursewrightScreen):
         self._setup_preview_table()
         detected_file = _find_newest_netacad_csv()
         if detected_file is not None:
-            self._selected_file = detected_file
             self.query_one("#csv-path-input", Input).value = str(detected_file)
             self._set_text(
                 "#file-status",
@@ -576,7 +574,6 @@ class GradeLinerScreen(CoursewrightScreen):
         if detected is None:
             self._set_text("#file-status", "[yellow]No CSV/TSV found.[/yellow]")
             return
-        self._selected_file = detected
         self.query_one("#csv-path-input", Input).value = str(detected)
         self._set_text(
             "#file-status",
@@ -594,7 +591,6 @@ class GradeLinerScreen(CoursewrightScreen):
             self._set_text("#file-status", f"[red]File not found: {selected_path}[/red]")
             return
 
-        self._selected_file = selected_path
         current_course = self.app_state.current_course
         canvas_client = self.app_state.canvas_client
 
@@ -817,32 +813,6 @@ class GradeLinerScreen(CoursewrightScreen):
         self._set_text(
             "#mapping-status",
             "[green]Manual assignment mapping saved.[/green]",
-        )
-
-    def _refresh_loaded_coverage_from_current_mappings(self) -> None:
-        """Refresh coverage rows when the mapping table is already loaded."""
-        if not self._coverage_entries:
-            return
-        try:
-            coverage_entries = (
-                self._orchestrator.summarize_assignment_coverage_for_mappings(  # type: ignore[union-attr]
-                    self._assignment_mappings
-                )
-            )
-        except Exception as coverage_error:
-            self._set_text(
-                "#coverage-status",
-                f"[yellow]Mapping saved; reload coverage to refresh: {coverage_error}[/yellow]",
-            )
-            return
-
-        selected_assignment_ids = set(self._selected_assignment_ids)
-        self._coverage_entries = coverage_entries
-        self._install_coverage_selection_table(
-            self._coverage_selection_rows(
-                coverage_entries,
-                selected_assignment_ids=selected_assignment_ids,
-            )
         )
 
     def _load_assignment_coverage(self) -> None:

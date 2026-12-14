@@ -55,8 +55,6 @@ def test_typer_main_app_builds_command_tree() -> None:
 
 COMMAND_HELP_ARGS = [
     ["tui", "--help"],
-    ["menu", "--help"],
-    ["interactive", "menu", "--help"],
     ["auth", "--help"],
     ["auth", "login", "--help"],
     ["auth", "migrate-to-keyring", "--help"],
@@ -73,8 +71,6 @@ COMMAND_HELP_ARGS = [
     ["config", "validate", "--help"],
     ["ta", "--help"],
     ["ta", "start", "--help"],
-    ["ta", "menu", "--help"],
-    ["ta", "interactive", "menu", "--help"],
     ["ta", "status", "--help"],
     ["ta", "setup", "--help"],
     ["ta", "netacad-import", "--help"],
@@ -137,72 +133,31 @@ def test_ta_demo_runs_offline() -> None:
 
 
 @pytest.mark.parametrize(
-    "args",
-    [
-        ["menu", "--help"],
-        ["interactive", "menu", "--help"],
-        ["ta", "menu", "--help"],
-        ["ta", "interactive", "menu", "--help"],
-    ],
+    "removed_route",
+    [["menu"], ["interactive", "menu"], ["ta", "menu"], ["ta", "interactive", "menu"]],
 )
-def test_compatibility_route_help_avoids_textual_and_canvas_work(
-    args: list[str], monkeypatch: pytest.MonkeyPatch
+def test_removed_menu_routes_are_no_longer_commands(
+    removed_route: list[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Legacy-route help is safe to inspect before any local or remote setup."""
+    """The deprecated menu routes were removed in 0.3.
+
+    ``coursewright tui`` and ``coursewright ta start`` replace them.  Typer
+    should reject the old names as unknown commands without launching the
+    Textual app or contacting Canvas.
+    """
     from coursewright.ui.cli import main, ta
     from coursewright.ui.cli.main import app
 
     def unexpected_work(*_args: object, **_kwargs: object) -> None:
-        raise AssertionError("--help must not launch the TUI or contact Canvas")
+        raise AssertionError("a removed route must not launch the TUI or contact Canvas")
 
     monkeypatch.setattr(main, "launch_tui", unexpected_work)
     monkeypatch.setattr(ta, "start", unexpected_work)
-    monkeypatch.setattr(ta, "create_canvas_client", unexpected_work)
 
-    result = CliRunner().invoke(app, args)
+    result = CliRunner().invoke(app, removed_route)
 
-    assert result.exit_code == 0, result.output
-    assert "Deprecated" in result.output
-
-
-@pytest.mark.parametrize("args", [["menu"], ["interactive", "menu"]])
-def test_root_menu_compatibility_routes_redirect_to_tui(
-    args: list[str], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Root legacy routes explain the move and delegate to ``coursewright tui``."""
-    from coursewright.ui.cli import main
-    from coursewright.ui.cli.main import app
-
-    launched: list[bool] = []
-    monkeypatch.setattr(main, "launch_tui", lambda _context: launched.append(True))
-
-    result = CliRunner().invoke(app, args)
-
-    assert result.exit_code == 0, result.output
-    assert "deprecated" in result.output.lower()
-    assert "coursewright tui" in result.output
-    assert launched == [True]
-
-
-@pytest.mark.parametrize(
-    "args", [["ta", "menu"], ["ta", "interactive", "menu"]]
-)
-def test_ta_menu_compatibility_routes_redirect_to_start(
-    args: list[str], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """TA legacy routes explain the move and delegate to ``coursewright ta start``."""
-    from coursewright.ui.cli import ta
-    from coursewright.ui.cli.main import app
-
-    started: list[bool] = []
-    monkeypatch.setattr(ta, "start", lambda _context: started.append(True))
-
-    result = CliRunner().invoke(app, args)
-
-    assert result.exit_code == 0, result.output
-    assert "deprecated" in result.output.lower()
-    assert "coursewright ta start" in result.output
-    assert started == [True]
+    assert result.exit_code != 0
+    assert "No such command" in result.output
 
 
 def test_tui_command_still_launches_textual_application(
