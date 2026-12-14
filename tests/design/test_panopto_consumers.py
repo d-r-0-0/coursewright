@@ -195,7 +195,11 @@ def test_oauth_success_saves_private_file_and_publishes(
         BASE_URL, "code", "verifier", token_file=destination
     )
     assert payload["access_token"] == PRIVATE_VALUE
-    assert destination.stat().st_mode & 0o777 == 0o600
+    # Windows has no owner/group/other mode bits (it uses ACLs), so the
+    # 0600 check only means something on POSIX.  Same pattern as
+    # tests/core/test_browser_session_manager.py.
+    if os.name != "nt":
+        assert destination.stat().st_mode & 0o777 == 0o600
     assert PRIVATE_VALUE not in repr(traffic_events)
 
 
