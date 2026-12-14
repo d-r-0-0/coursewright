@@ -112,8 +112,18 @@ class TransmissionModal(ModalScreen[None]):
             self.append_log_line(formatted_line)
 
     def update_status_text(self, status_text: str) -> None:
-        """Replace the one-line status text."""
-        self.query_one("#transmission-status", Static).update(status_text)
+        """Replace the one-line status text.
+
+        A worker often pushes the modal and updates its status in quick
+        succession.  ``push_screen`` returns before the modal has built its
+        widgets, so the status line may not exist yet.  The text is kept
+        in ``_status_text`` either way: ``compose`` reads it when the
+        widgets are built, and an already-built status line is updated
+        now.  (``query`` finds nothing, rather than raising, before then.)
+        """
+        self._status_text = status_text
+        for status_line in self.query("#transmission-status").results(Static):
+            status_line.update(status_text)
 
     def append_log_line(self, log_line: str) -> None:
         """Append one line to the modal log area.
