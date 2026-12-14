@@ -245,7 +245,6 @@ class CourseListScreen(CoursewrightScreen):
         self._grading_todo_cache_ttl = timedelta(minutes=5)
         self._grading_todo_request_id = 0
         self._latest_grading_todo_request_id = 0
-        self._latest_grading_todo_course_id: int | None = None
         self._grading_todo_transmission_modal: TransmissionModal | None = None
         # Quiet background Canvas fetches currently running, by key.
         self._background_activity: dict[str, str] = {}
@@ -644,7 +643,6 @@ class CourseListScreen(CoursewrightScreen):
         self._grading_todo_request_id += 1
         request_id = self._grading_todo_request_id
         self._latest_grading_todo_request_id = request_id
-        self._latest_grading_todo_course_id = course_id
         self._show_grading_todo_transmission_modal(course)
         self.run_worker(
             self._load_grading_todo(course_id, request_id),
