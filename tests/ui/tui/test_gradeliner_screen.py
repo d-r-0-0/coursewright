@@ -842,17 +842,25 @@ async def test_gradeliner_zero_ungraded_failure_shows_error(
                 await pilot.pause()
                 await pilot.click("#confirm-yes")
 
+                def error_notifications() -> list:
+                    return [
+                        call
+                        for call in mock_notify.call_args_list
+                        if call.kwargs.get("severity") == "error"
+                    ]
+
+                # The worker marks the modal first and notifies second, in
+                # two separate hops to the UI thread.  Wait for both, or a
+                # slow runner (Windows) checks between the two.
                 for _attempt_index in range(40):
-                    if isinstance(app.screen, TransmissionModal) and app.screen._has_error:
+                    modal_shows_error = (
+                        isinstance(app.screen, TransmissionModal) and app.screen._has_error
+                    )
+                    if modal_shows_error and error_notifications():
                         break
                     await pilot.pause(0.05)
 
                 assert isinstance(app.screen, TransmissionModal)
                 assert app.screen._has_error is True
-                error_calls = [
-                    call
-                    for call in mock_notify.call_args_list
-                    if call.kwargs.get("severity") == "error"
-                ]
-                assert error_calls
+                assert error_notifications()
                 state.canvas_client.submit_grade.assert_not_called()
