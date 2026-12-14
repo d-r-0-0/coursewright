@@ -105,6 +105,8 @@ def test_dates_apply_refused_write_is_reported(
     result = run_coursewright([*dates_apply_arguments(schedule_file), "--execute"])
 
     # dates apply records a refused write and moves on to the next object
-    # (as its source script did), so "not silent" means the failure is
-    # shown to the instructor rather than a non-zero exit.
+    # (as its source script did).  "Not silent" means both: the failure is
+    # shown to the instructor, and the command exits non-zero for scripts.
     assert "Failed to update module" in result.output
+    assert "Done." not in result.output
+    assert result.exit_code == 1, "a refused Canvas write must fail the command"

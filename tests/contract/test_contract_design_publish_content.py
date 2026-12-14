@@ -88,6 +88,8 @@ def test_publish_content_refused_write_is_reported(fake_canvas, run_coursewright
 
     result = run_coursewright([*PUBLISH_CONTENT_ARGUMENTS, "--execute"])
 
-    # Like dates apply, publishing records a refused write and carries on,
-    # so the promise here is that the instructor is shown the failure.
+    # Like dates apply, publishing records a refused write and carries on;
+    # the instructor is shown the failure and the command exits non-zero.
     assert "Failed to publish module" in result.output
+    assert "Done." not in result.output
+    assert result.exit_code == 1, "a refused Canvas write must fail the command"
