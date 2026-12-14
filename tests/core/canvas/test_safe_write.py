@@ -454,9 +454,11 @@ def test_two_backups_in_the_same_clock_tick_both_succeed(client, session, tmp_pa
     second_outcome = writer.update_assignment(1, 6, {"name": "New six"})
 
     assert first_outcome.backup_path.name == "20260304-050607-000008_update_assignment.json"
-    assert second_outcome.backup_path.name == "20260304-050607-000008-1_update_assignment.json"
-    # Every backup keeps the "_<operation>.json" ending callers glob for.
-    assert len(list((tmp_path / "backups").glob("*_update_assignment.json"))) == 2
+    assert second_outcome.backup_path.name == "20260304-050607-000009_update_assignment.json"
+    # The name format is unchanged, so callers that glob by operation find
+    # both, and sorting the names still gives the order they were made in.
+    backups_by_name = sorted((tmp_path / "backups").glob("*_update_assignment.json"))
+    assert backups_by_name == [first_outcome.backup_path, second_outcome.backup_path]
     first_backup = json.loads(first_outcome.backup_path.read_text(encoding="utf-8"))
     second_backup = json.loads(second_outcome.backup_path.read_text(encoding="utf-8"))
     assert first_backup["target"] == "course 1 assignment 5"
