@@ -155,11 +155,34 @@ def show_mode_banner(executed: bool, what_changed: str) -> None:
         )
 
 
-def show_errors(errors: list[str]) -> None:
-    """List every per-item failure; none may pass silently (rule 3.11)."""
+def exit_if_any_write_was_refused(errors: list[str]) -> None:
+    """List every refused write, then stop with exit code 1 if there were any.
+
+    The design phases record a refused write and carry on with the next
+    object, so one bad module does not strand the rest of the course
+    half-updated.  That is a good way to *work*, but the command must
+    still *finish* honestly (AGENTS.md 3.11, no silent failures):
+
+    - every refusal is listed in a red panel, and
+    - the command exits with code 1 instead of 0, so a script or a
+      scheduled job that runs it can tell that Canvas did not take
+      every change.
+
+    With no errors this does nothing and the caller prints its usual
+    "Done." banner.
+    """
     if not errors:
         return
-    console.print(Panel("\n".join(errors), title=f"{len(errors)} problem(s)", border_style="red"))
+    refused_write_count = len(errors)
+    console.print(
+        Panel(
+            "\n".join(errors),
+            title=f"[red]Canvas refused {refused_write_count} write(s)[/red]",
+            subtitle="The other changes were applied; backups are in the workspace.",
+            border_style="red",
+        )
+    )
+    raise typer.Exit(code=1)
 
 
 def new_preview_table(title: str, *columns: str) -> Table:
@@ -284,7 +307,7 @@ def discussions_create(
     for module_name, outcome in zip(modules_by_position, report.topic_outcomes, strict=False):
         table.add_row(module_name, outcome.payload["title"], str(points))
     console.print(table)
-    show_errors(report.errors)
+    exit_if_any_write_was_refused(report.errors)
     show_mode_banner(report.executed, f"{report.discussions_planned} discussion(s) planned.")
 
 
@@ -334,7 +357,7 @@ def dates_apply(
         console.print(
             "[dim]No schedule row for: " + ", ".join(report.skipped_module_names) + "[/dim]"
         )
-    show_errors(report.errors)
+    exit_if_any_write_was_refused(report.errors)
     show_mode_banner(writer.execute, f"{len(report.changes)} date change(s).")
 
 
@@ -399,7 +422,7 @@ def publish_content(
                 str(item.item_id),
             )
     console.print(table)
-    show_errors(report.errors)
+    exit_if_any_write_was_refused(report.errors)
     show_mode_banner(
         report.executed,
         f"{report.modules_to_publish} module(s), {report.items_to_publish} item(s).",

@@ -26,6 +26,14 @@ pre-1.0.
 
 ### Fixed
 
+- A Canvas write that is refused now fails the command with a clear message
+  and exit code 1, so scripts can tell the run was incomplete.
+  `ta netacad-import` shows a red panel (with how many grades landed) instead
+  of a raw traceback. `ta zybooks-import`, `ta discussions submit-grades`,
+  `design dates apply`, `design publish content` and
+  `design discussions create` still carry on past a refused write, but no
+  longer exit 0 or print "Done." afterwards. `zybooks-import --json` adds a
+  `status` of `complete` or `incomplete` on `--execute` runs.
 - NetAcad import no longer turns blank export cells into zeros. A blank cell
   means the student has not attempted the item, so exams that were not due
   yet were being zeroed; only recorded scores (including an explicit 0) are

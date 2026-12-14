@@ -362,6 +362,20 @@ def test_discussions_execute_creates_topics(fake_canvas: FakeCanvas, workspace: 
     assert names.count("create_module_item") == 1
 
 
+def test_discussions_refused_write_fails_the_command(
+    fake_canvas: FakeCanvas, workspace: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The real client answers a refused write with None; the safe writer
+    # turns that into WriteFailedError, and the library records it.
+    monkeypatch.setattr(fake_canvas, "create_discussion_topic", lambda *_args: None)
+
+    result = run("discussions", "create", str(COURSE_ID), "--execute")
+
+    assert result.exit_code == 1, result.output
+    assert "Failed to create discussion" in result.output
+    assert "Done." not in result.output
+
+
 def test_dates_execute_applies_schedule(
     fake_canvas: FakeCanvas, workspace: Path, schedule_file: Path
 ) -> None:

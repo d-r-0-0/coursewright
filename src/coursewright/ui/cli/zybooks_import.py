@@ -119,6 +119,46 @@ def _verification_summary(results: tuple[PostResult, ...]) -> dict[str, Any]:
     }
 
 
+def _rows_not_verified(results: tuple[PostResult, ...]) -> int:
+    """Count rows the importer could not confirm landed in Canvas.
+
+    The importer reads each grade back after posting it.  Anything other
+    than a "Verified..." status (Canvas refused the write, the row was not
+    sent because Canvas changed underneath us, a read-back failed, and so
+    on) means the instructor's gradebook does not yet match the preview.
+    """
+    return _verification_summary(results)["failed"]
+
+
+def _exit_if_any_row_was_not_verified(
+    results: tuple[PostResult, ...], *, as_json: bool
+) -> None:
+    """Exit with code 1 when any posted row was refused or left unverified.
+
+    The importer deliberately carries on past a refused row, so one bad
+    grade does not block the rest of the class, and the summary already
+    lists every status.  But a script wrapping ``zybooks-import`` reads the
+    exit code, not the table, so a partial import must not exit 0
+    (AGENTS.md 3.11, no silent failures).  In JSON mode the payload has
+    already been printed with ``"status": "incomplete"``, so only the exit
+    code is added here; in Rich mode a red panel says what happened.
+    """
+    unverified_row_count = _rows_not_verified(results)
+    if unverified_row_count == 0:
+        return
+    if not as_json:
+        console.print(
+            Panel(
+                f"{unverified_row_count} of {len(results)} grade(s) did not land in Canvas "
+                "(see the statuses above). Backups of the rows that were attempted are in the "
+                "backup directory.",
+                title="[red]zyBooks import incomplete[/red]",
+                border_style="red",
+            )
+        )
+    raise typer.Exit(1)
+
+
 def _build_json_payload(
     *,
     course_id: int,
@@ -177,6 +217,9 @@ def _build_json_payload(
             {"row_key": result.row_key, "status": result.status} for result in results
         ]
         payload["verification"] = _verification_summary(results)
+        # "incomplete" tells a script that at least one Ready row did not
+        # land in Canvas; the exit code (1) says the same thing.
+        payload["status"] = "incomplete" if _rows_not_verified(results) else "complete"
         payload["backup_directory"] = str(backup_dir) if backup_dir is not None else None
     return payload
 
@@ -496,6 +539,7 @@ def zybooks_import_command(
             backup_dir=backup_dir,
         )
         typer.echo(json.dumps(payload, indent=2, default=str))
+        _exit_if_any_row_was_not_verified(results, as_json=True)
         return
 
     _render_rich_output(
@@ -510,3 +554,4 @@ def zybooks_import_command(
         results=results,
         backup_dir=backup_dir,
     )
+    _exit_if_any_row_was_not_verified(results, as_json=False)

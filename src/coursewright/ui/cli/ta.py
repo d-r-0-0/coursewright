@@ -17,7 +17,7 @@ from coursewright.core.canvas.models import (
     DiscussionAnalysis,
     StudentParticipation,
 )
-from coursewright.core.canvas.safe_write import default_backup_directory
+from coursewright.core.canvas.safe_write import SafeWriteError, default_backup_directory
 from coursewright.core.config import AppConfig, ExportFormat
 from coursewright.core.config.manager import resolve_workspace_directory
 from coursewright.core.llm import create_client
@@ -387,19 +387,74 @@ def gradeliner(
             return
 
         if Confirm.ask("\n[bold cyan]Submit to Canvas?[/bold cyan]", default=True):
-            with RemoteActivityDisplay(
-                "Submitting grades to Canvas", total=len(import_rows), console=console
-            ) as activity:
-                results = orchestrator.submit_grades(
-                    import_rows, execute=True, backup_directory=default_backup_directory(workspace)
-                )
-                activity.advance(len(import_rows))
-            console.print(
-                f"[green]Done:[/green] {results['successful']} Succeeded, "
-                f"{results['failed']} Failed"
-            )
+            _submit_netacad_grades_or_exit_on_refusal(orchestrator, import_rows, workspace)
     elif course_id:
         run_gradeliner_flow(canvas_client, get_llm_client(), course_id, execute=execute)
+
+
+def _submit_netacad_grades_or_exit_on_refusal(
+    orchestrator: GradeLinerUpper, import_rows: list, workspace: Path
+) -> None:
+    """Write the NetAcad grades, or stop with a clear panel and exit code 1.
+
+    The orchestrator writes one grade at a time through the safe writer.
+    When Canvas refuses a grade, or a backup cannot be saved, it raises a
+    ``SafeWriteError`` and stops, so no later grade is attempted.
+
+    Letting that exception escape would print a raw traceback.  Catching
+    it here turns it into a red panel that says how many grades landed
+    before the stop, and the non-zero exit code tells a wrapping script
+    that the import did not finish (AGENTS.md 3.11: no silent failures).
+    """
+    total_grades_to_write = len(import_rows)
+
+    # The orchestrator calls this after each grade Canvas accepted, so the
+    # last ``grades_written_so_far`` it reports is how many really landed.
+    grades_written_before_any_refusal = 0
+
+    with RemoteActivityDisplay(
+        "Submitting grades to Canvas", total=total_grades_to_write, console=console
+    ) as activity:
+
+        def count_each_accepted_grade(
+            grades_written_so_far: int, _total: int, _student_name: str
+        ) -> None:
+            nonlocal grades_written_before_any_refusal
+            grades_written_before_any_refusal = grades_written_so_far
+            activity.advance(1)
+
+        try:
+            results = orchestrator.submit_grades(
+                import_rows,
+                progress_callback=count_each_accepted_grade,
+                execute=True,
+                backup_directory=default_backup_directory(workspace),
+            )
+        except SafeWriteError as refused_write_error:
+            # Remember the error and leave the ``with`` block first, so the
+            # red panel is printed after the progress display has closed.
+            stopping_error: SafeWriteError | None = refused_write_error
+        else:
+            stopping_error = None
+
+    if stopping_error is not None:
+        refusal_explanation = (
+            f"{stopping_error}\n\n"
+            f"{grades_written_before_any_refusal} of {total_grades_to_write} grade(s) "
+            "were written before the import stopped; the rest were not attempted."
+        )
+        console.print(
+            Panel(
+                refusal_explanation,
+                title="[red]Canvas refused a grade[/red]",
+                border_style="red",
+            )
+        )
+        raise typer.Exit(1) from None
+
+    console.print(
+        f"[green]Done:[/green] {results['successful']} Succeeded, {results['failed']} Failed"
+    )
 
 
 def _render_flagged_student_preview_table(flagged_students: list) -> None:
