@@ -36,14 +36,16 @@ order and the checkpoints; it holds no logic.
    coursewright design diagnose run <course-id>
    ```
 
-2. **Organize** — put the items inside each unit module in order:
+2. **Organize** (see `organize-units`) — put the items inside each
+   unit module in order:
 
    ```
    coursewright design organize unit-order <course-id>
    coursewright design organize unit-order <course-id> --execute
    ```
 
-3. **Discussions** — one discussion in each odd-numbered unit:
+3. **Discussions** (see `create-discussions`) — one discussion in each
+   odd-numbered unit:
 
    ```
    coursewright design discussions create <course-id> --last-unit 13
