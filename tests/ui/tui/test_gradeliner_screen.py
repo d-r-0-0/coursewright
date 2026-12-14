@@ -187,10 +187,19 @@ async def wait_for_confirm_modal(
     app: GradeLinerTestApp,
     pilot,
 ) -> ConfirmModal:
-    """Wait until ConfirmModal is active on the screen stack."""
+    """Wait until ConfirmModal is active *and laid out*, so it can be clicked.
+
+    The modal becomes ``app.screen`` before its buttons have a size.  A
+    ``pilot.click("#confirm-yes")`` in that gap lands on an empty region
+    and silently misses -- which a slow CI runner (Windows) hit.  So wait
+    until the yes button occupies real space on screen.
+    """
     for _attempt_index in range(40):
-        if isinstance(app.screen, ConfirmModal):
-            return app.screen
+        active_screen = app.screen
+        if isinstance(active_screen, ConfirmModal):
+            yes_buttons = active_screen.query("#confirm-yes")
+            if yes_buttons and yes_buttons.first().region.area > 0:
+                return active_screen
         await pilot.pause(0.05)
     raise AssertionError(f"Expected ConfirmModal, got {type(app.screen).__name__}")
 
@@ -833,17 +842,25 @@ async def test_gradeliner_zero_ungraded_failure_shows_error(
                 await pilot.pause()
                 await pilot.click("#confirm-yes")
 
+                def error_notifications() -> list:
+                    return [
+                        call
+                        for call in mock_notify.call_args_list
+                        if call.kwargs.get("severity") == "error"
+                    ]
+
+                # The worker marks the modal first and notifies second, in
+                # two separate hops to the UI thread.  Wait for both, or a
+                # slow runner (Windows) checks between the two.
                 for _attempt_index in range(40):
-                    if isinstance(app.screen, TransmissionModal) and app.screen._has_error:
+                    modal_shows_error = (
+                        isinstance(app.screen, TransmissionModal) and app.screen._has_error
+                    )
+                    if modal_shows_error and error_notifications():
                         break
                     await pilot.pause(0.05)
 
                 assert isinstance(app.screen, TransmissionModal)
                 assert app.screen._has_error is True
-                error_calls = [
-                    call
-                    for call in mock_notify.call_args_list
-                    if call.kwargs.get("severity") == "error"
-                ]
-                assert error_calls
+                assert error_notifications()
                 state.canvas_client.submit_grade.assert_not_called()

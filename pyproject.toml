@@ -15,7 +15,14 @@ keywords = ["canvas", "lms", "education", "grading", "course-design", "agents"]
 classifiers = [
   "Development Status :: 2 - Pre-Alpha",
   "Intended Audience :: Education",
+  "Operating System :: OS Independent",
   "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3 :: Only",
+  # Keep these three in step with the CI install matrix
+  # (.github/workflows/ci.yml), which is what proves each one works.
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
   "Topic :: Education",
 ]
 # The full set used by both source projects is declared up front so
@@ -37,6 +44,13 @@ dependencies = [
   "typer>=0.12",
 ]
 
+[project.urls]
+# Shown in the sidebar of the project's PyPI page.
+Homepage = "https://github.com/d-r-0-0/coursewright"
+Source = "https://github.com/d-r-0-0/coursewright"
+Issues = "https://github.com/d-r-0-0/coursewright/issues"
+Changelog = "https://github.com/d-r-0-0/coursewright/blob/main/CHANGELOG.md"
+
 [project.optional-dependencies]
 browser = ["playwright>=1.40"]
 packettracer = [
@@ -46,6 +60,10 @@ packettracer = [
   "rapidfuzz>=3.5",
 ]
 dev = [
+  # build and twine make and check the release files, so the publish
+  # workflow's steps also run on a contributor's machine
+  # (cantrips/check_wheel_install.py, docs/releasing.md).
+  "build>=1.2",
   "detect-secrets>=1.5,<2",
   "pip-audit>=2.10",
   "pytest>=8.0",
@@ -57,6 +75,8 @@ dev = [
   "python-docx>=1.1",
   "ruff>=0.6",
   "textual-dev>=1.0",
+  # 6.1 is the first twine that does PyPI trusted publishing by itself.
+  "twine>=6.1",
   "zizmor>=1.30",
 ]
 

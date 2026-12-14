@@ -28,7 +28,7 @@ import json
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -80,13 +80,16 @@ def write_backup(
     """Save one timestamped JSON backup and return its path.
 
     The file is opened exclusively so an earlier backup is never overwritten.
+    Two backups can share a timestamp -- Windows advances its clock in steps
+    of about 15 ms, so a fast batch of writes reads the same microsecond --
+    and the later one is then stamped a microsecond later (see
+    :func:`_create_unused_backup_file`) instead of failing.
 
     Raises:
         BackupFailedError: on any filesystem or serialisation problem.
     """
     moment = now or datetime.now()  # noqa: DTZ005 - local wall-clock stamp for a file name
     safe_operation = re.sub(r"[^A-Za-z0-9_-]+", "-", operation)
-    backup_path = Path(backup_directory) / f"{moment:%Y%m%d-%H%M%S-%f}_{safe_operation}.json"
     record = {
         "operation": operation,
         "target": target,
@@ -95,14 +98,69 @@ def write_backup(
         "state_before": state_before,
     }
     try:
-        backup_path.parent.mkdir(parents=True, exist_ok=True)
-        with backup_path.open("x", encoding="utf-8") as backup_file:
-            json.dump(record, backup_file, indent=2, ensure_ascii=False)
+        # Serialise first: a payload that cannot become JSON must not
+        # leave an empty backup file behind.
+        backup_text = json.dumps(record, indent=2, ensure_ascii=False)
+        backup_directory = Path(backup_directory)
+        backup_directory.mkdir(parents=True, exist_ok=True)
+        backup_path = _create_unused_backup_file(
+            backup_directory, moment, safe_operation, backup_text
+        )
     except (OSError, TypeError, ValueError) as err:
         raise BackupFailedError(
             f"Backup for {operation} on {target} failed ({err}); nothing was written to Canvas."
         ) from err
     return backup_path
+
+
+# A batch writes at most a few backups within one clock tick, so a small
+# bound is plenty; it only exists so a broken folder cannot loop forever.
+MAXIMUM_BACKUP_NAME_ATTEMPTS = 1000
+
+# Backup names start with this fixed-width timestamp.  Fixed width means
+# sorting the names alphabetically also sorts them by time.
+BACKUP_TIMESTAMP_FORMAT = "%Y%m%d-%H%M%S-%f"
+
+
+def _create_unused_backup_file(
+    backup_directory: Path,
+    moment: datetime,
+    safe_operation: str,
+    backup_text: str,
+) -> Path:
+    """Write ``backup_text`` to a new file and return its path.
+
+    The name is ``<timestamp>_<operation>.json``.  If that name is already
+    taken, the timestamp moves forward one microsecond at a time until a
+    free name turns up.  That keeps every promise the names make:
+
+    * the format never changes, so ``glob("*_submit_grade.json")`` still
+      finds every backup of that operation;
+    * sorting the names still lists backups in the order they were made,
+      because a clock tick is far longer than the few microseconds added.
+
+    Each file is opened in exclusive-create mode (``"x"``), so an existing
+    backup is never overwritten, even by another process racing for the
+    same name.
+
+    Raises:
+        FileExistsError: every candidate name up to the bound is taken.
+        OSError: the folder cannot be written.
+    """
+    for extra_microseconds in range(MAXIMUM_BACKUP_NAME_ATTEMPTS):
+        candidate_moment = moment + timedelta(microseconds=extra_microseconds)
+        candidate_name = f"{candidate_moment:{BACKUP_TIMESTAMP_FORMAT}}_{safe_operation}.json"
+        candidate_path = backup_directory / candidate_name
+        try:
+            with candidate_path.open("x", encoding="utf-8") as backup_file:
+                backup_file.write(backup_text)
+        except FileExistsError:
+            continue
+        return candidate_path
+    raise FileExistsError(
+        f"{MAXIMUM_BACKUP_NAME_ATTEMPTS} backups for {safe_operation} "
+        f"already exist from {moment:{BACKUP_TIMESTAMP_FORMAT}} onward"
+    )
 
 
 class SafeCanvasWriter:

@@ -28,6 +28,29 @@ async def test_transmission_modal_push_and_spinner_present() -> None:
 
 
 @pytest.mark.asyncio
+async def test_status_update_before_the_modal_is_built_is_kept() -> None:
+    """A worker may update the status right after pushing the modal.
+
+    ``push_screen`` returns before the modal's widgets exist; on a slow
+    machine (the Windows CI runner) the update used to raise NoMatches.
+    """
+    app = TransmissionModalTestApp()
+    async with app.run_test() as pilot:
+        modal = TransmissionModal("Fetching...")
+        app.push_screen(modal)
+        modal.update_status_text("Analysing (1/3)")  # no pause: not built yet
+        await pilot.pause()
+        status_line = modal.query_one("#transmission-status", Static)
+        assert "Analysing (1/3)" in str(status_line.render())
+
+
+def test_status_update_on_a_modal_never_pushed_does_not_raise() -> None:
+    modal = TransmissionModal("Fetching...")
+    modal.update_status_text("Analysing (2/3)")
+    assert modal._status_text == "Analysing (2/3)"
+
+
+@pytest.mark.asyncio
 async def test_transmission_modal_success_autodismiss() -> None:
     app = TransmissionModalTestApp()
     async with app.run_test() as pilot:

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -101,20 +102,59 @@ def test_find_zizmor_executable_searches_candidate_directories(
     assert audit_workflows.find_zizmor_executable() == fake_binary
 
 
-def test_workflows_have_no_write_permissions_or_pull_request_target() -> None:
-    """Acceptance 4: no workflow has write permissions or uses pull_request_target."""
+# The one write permission a workflow may hold.  Trusted publishing to
+# PyPI needs GitHub to mint an identity token for the job doing the
+# upload ("id-token: write").  It lets the job prove who it is; it does
+# not let the job change the repository.
+TRUSTED_PUBLISHING_PERMISSION = ("id-token", "write")
+
+
+def write_permissions_beyond_trusted_publishing(job: dict) -> list[str]:
+    """Return the job's write grants, leaving out a permitted id-token grant.
+
+    ``id-token: write`` is permitted only in a job that runs in a named
+    deployment environment, because the environment is where a person
+    sets a required reviewer and where PyPI's trusted-publisher entry
+    points.  Without one, any job could ask for an upload token.
+    """
+    job_permissions = job.get("permissions", {})
+    if not isinstance(job_permissions, dict):
+        return []
+    job_has_environment = bool(job.get("environment"))
+    offending_grants: list[str] = []
+    for scope_name, access_level in job_permissions.items():
+        if access_level != "write":
+            continue
+        is_trusted_publishing = (scope_name, access_level) == TRUSTED_PUBLISHING_PERMISSION
+        if is_trusted_publishing and job_has_environment:
+            continue
+        offending_grants.append(f"{scope_name}: {access_level}")
+    return offending_grants
+
+
+def load_every_workflow() -> list[tuple[Path, dict]]:
+    """Return (path, parsed YAML) for every workflow file in the repo."""
     workflows_dir = REPO_ROOT / ".github" / "workflows"
     workflow_files = sorted(workflows_dir.glob("*.yml")) + sorted(
         workflows_dir.glob("*.yaml")
     )
     assert workflow_files, "Expected at least one workflow in .github/workflows/"
+    return [
+        (path, yaml.safe_load(path.read_text(encoding="utf-8"))) for path in workflow_files
+    ]
 
-    for workflow_path in workflow_files:
+
+def test_workflows_have_no_write_permissions_or_pull_request_target() -> None:
+    """Acceptance 4: no workflow has write permissions or uses pull_request_target.
+
+    The single exception is ``id-token: write`` in a job that runs in a
+    deployment environment (trusted publishing, see publish.yml).
+    """
+    for workflow_path, parsed in load_every_workflow():
         raw_text = workflow_path.read_text(encoding="utf-8")
         assert "pull_request_target" not in raw_text, (
             f"{workflow_path.name} must not use pull_request_target"
         )
-        parsed = yaml.safe_load(raw_text)
         triggers = parsed.get("on") or parsed.get(True) or {}
         assert "pull_request_target" not in triggers
 
@@ -128,7 +168,83 @@ def test_workflows_have_no_write_permissions_or_pull_request_target() -> None:
             assert job_permissions != "write-all", (
                 f"{workflow_path.name}:{job_name} uses write-all"
             )
-            if isinstance(job_permissions, dict):
-                assert "write" not in job_permissions.values(), (
-                    f"{workflow_path.name}:{job_name} grants write permission"
-                )
+            assert not write_permissions_beyond_trusted_publishing(job), (
+                f"{workflow_path.name}:{job_name} grants write permission"
+            )
+
+
+def test_id_token_write_without_an_environment_is_rejected() -> None:
+    job_without_environment = {"permissions": {"contents": "read", "id-token": "write"}}
+    assert write_permissions_beyond_trusted_publishing(job_without_environment) == [
+        "id-token: write"
+    ]
+
+
+def test_id_token_write_inside_an_environment_is_allowed() -> None:
+    publishing_job = {
+        "environment": {"name": "pypi"},
+        "permissions": {"contents": "read", "id-token": "write"},
+    }
+    assert write_permissions_beyond_trusted_publishing(publishing_job) == []
+
+
+def test_an_environment_does_not_excuse_other_write_permissions() -> None:
+    publishing_job = {
+        "environment": "pypi",
+        "permissions": {"contents": "write", "id-token": "write"},
+    }
+    assert write_permissions_beyond_trusted_publishing(publishing_job) == ["contents: write"]
+
+
+def test_only_the_tag_triggered_publish_job_can_mint_identity_tokens() -> None:
+    jobs_with_identity_tokens: list[str] = []
+    for workflow_path, parsed in load_every_workflow():
+        for job_name, job in parsed.get("jobs", {}).items():
+            if job.get("permissions", {}).get("id-token") == "write":
+                jobs_with_identity_tokens.append(f"{workflow_path.name}:{job_name}")
+    assert jobs_with_identity_tokens == ["publish.yml:publish"]
+
+    publish_workflow = yaml.safe_load(
+        (REPO_ROOT / ".github" / "workflows" / "publish.yml").read_text(encoding="utf-8")
+    )
+    publish_triggers = publish_workflow.get("on") or publish_workflow.get(True)
+    # Publishing starts from a pushed release tag only -- never from a
+    # pull request, whose code anyone can propose.
+    assert publish_triggers == {"push": {"tags": ["v*"]}}
+
+
+def test_publish_job_installs_only_hash_pinned_packages() -> None:
+    # Every step of the publish job could mint an upload token, so any
+    # package it installs must be pinned by hash.
+    publish_workflow = yaml.safe_load(
+        (REPO_ROOT / ".github" / "workflows" / "publish.yml").read_text(encoding="utf-8")
+    )
+    install_commands = [
+        step["run"]
+        for step in publish_workflow["jobs"]["publish"]["steps"]
+        if "pip install" in step.get("run", "")
+    ]
+    assert install_commands, "expected the publish job to install its tools"
+    for install_command in install_commands:
+        assert "--require-hashes" in install_command, install_command
+
+
+def test_ci_matrix_tests_every_python_the_package_claims_to_support() -> None:
+    with (REPO_ROOT / "pyproject.toml").open("rb") as pyproject_file:
+        classifiers = tomllib.load(pyproject_file)["project"]["classifiers"]
+    classifier_prefix = "Programming Language :: Python :: 3."
+    claimed_pythons = sorted(
+        classifier.removeprefix("Programming Language :: Python :: ")
+        for classifier in classifiers
+        if classifier.startswith(classifier_prefix)
+    )
+    ci_workflow = yaml.safe_load(
+        (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    )
+    matrix = ci_workflow["jobs"]["install-matrix"]["strategy"]["matrix"]
+    assert sorted(matrix["python-version"]) == claimed_pythons
+    assert sorted(matrix["operating-system"]) == [
+        "macos-latest",
+        "ubuntu-latest",
+        "windows-latest",
+    ]

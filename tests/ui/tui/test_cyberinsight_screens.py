@@ -456,9 +456,18 @@ async def test_plagiarism_check_shows_transmission_modal():
     ):
         app = CyberInsightAnalysisApp(state, discussion)
         async with app.run_test() as pilot:
-            await pilot.pause()
+            # The screen starts its analysis worker on mount, and that
+            # worker pushes a TransmissionModal from its thread a moment
+            # later.  Checking the screen alone can pass *before* the modal
+            # appears, and then "p" lands on the modal.  So wait for the
+            # worker itself to finish, then for its modal to close.
+            await app.workers.wait_for_complete()
+            await wait_until(
+                pilot,
+                lambda: isinstance(app.screen, CyberInsightAnalysisScreen),
+                "initial analysis finished",
+            )
             screen = app.screen
-            assert isinstance(screen, CyberInsightAnalysisScreen)
             screen._ranking = _make_ranking()
             screen._entries = _make_entries()
 

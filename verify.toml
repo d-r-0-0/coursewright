@@ -24,6 +24,11 @@ description = "Instruction files stay within their line budget"
 command = "python cantrips/lint_doc_budget.py"
 
 [[stage]]
+name = "version"
+description = "pyproject.toml and coursewright.__version__ agree"
+command = "python cantrips/check_release_version.py"
+
+[[stage]]
 name = "deps"
 description = "No known CVEs in declared dependencies (pip-audit)"
 command = "python cantrips/audit_deps.py"
