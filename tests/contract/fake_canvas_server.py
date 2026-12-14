@@ -111,12 +111,19 @@ class FakeCanvasServer(BaseAdapter):
         journal: Every request, in the order it arrived.
         refuse_writes: When True, every write is answered with HTTP 500 so a
             test can prove a refused write is never silent.
+        writes_to_accept_before_refusing: Only read when ``refuse_writes``
+            is True.  The first this-many writes are accepted as usual and
+            every later one is refused, so a test can prove a command
+            reports a *partly* refused run honestly too.  Zero (the
+            default) refuses every write.
     """
 
     backup_directory: Path
     stored_objects: dict[str, dict[str, Any]] = field(default_factory=dict)
     journal: list[RecordedRequest] = field(default_factory=list)
     refuse_writes: bool = False
+    writes_to_accept_before_refusing: int = 0
+    _writes_accepted_so_far: int = field(default=0, init=False, repr=False)
 
     def __post_init__(self) -> None:
         # ``BaseAdapter.__init__`` sets nothing we rely on, but calling it
@@ -209,7 +216,9 @@ class FakeCanvasServer(BaseAdapter):
         if method in READ_ONLY_HTTP_METHODS:
             return self._answer_read(path, query)
         if self.refuse_writes:
-            return 500, {"errors": [{"message": "synthetic refusal"}]}
+            if self._writes_accepted_so_far >= self.writes_to_accept_before_refusing:
+                return 500, {"errors": [{"message": "synthetic refusal"}]}
+            self._writes_accepted_so_far += 1
         if method == "PUT" and _SUBMISSION_PATH.fullmatch(path):
             return self._grade_submission(path, body)
         if method == "PUT":
