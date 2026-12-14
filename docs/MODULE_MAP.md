@@ -1,111 +1,156 @@
-# Module map
+# Architecture guide
 
-Where each piece of discussorator and COURSE_BUILDER lands in
-Coursewright.  **Status** is `todo` until the code and its tests are
-ported and the gate passes. This final map records the completed port and
-subsequent audit fixes.
+This guide explains how Coursewright's source code is organised and
+why.  Read it before you change code, or as a map while you read the
+code for the first time.  The hard rules it refers to are in
+`AGENTS.md` section 3; the patterns every remote client follows are
+in `docs/HOUSE_STYLE.md`.
 
-## core — shared by both halves
+## The big picture
 
-| Coursewright | From | Lines | Status |
-| --- | --- | --- | --- |
-| `core/canvas` | discussorator `canvas/client.py`, `models.py`; course-building calls from COURSE_BUILDER `lib/canvas_api.py` | 3,000 + 1,050 | **done** |
-| `core/auth` | discussorator `auth/`; COURSE_BUILDER `cantrips/auth.py` | 1,450 | **done** |
-| `core/llm` | discussorator `llm/` | 1,800 | **done** |
-| `core/config` | discussorator `config/`; COURSE_BUILDER `config.py`, `lib/academic_calendar.py` | 300 | **done** |
-| `core/export` | discussorator `export/` | 1,100 | **done** |
-| `core/traffic` | discussorator `cli/tui/traffic_bus.py`, moved out of the UI | 150 | **done** |
-| `core/inbox` | discussorator `zybooks/importer.py` Downloads lookup, generalised | 50 | **done** |
+Coursewright does two jobs for an instructor who teaches in Canvas:
 
-## ta — running a live course
+- **ta** helps *run* a live course: read discussions, draft replies,
+  score participation, import grades and check attendance.
+- **design** helps *build* a course, in five phases: diagnose,
+  organise, write discussions, apply dates, then publish.
 
-| Coursewright | From (discussorator) | Lines | Status |
-| --- | --- | --- | --- |
-| `ta/discussions` | `assistant/`, `grading/analyzer.py`, `cantrips/daily_digest.py` | 1,450 + 900 | **done** |
-| `ta/grading` | `grading/` | 1,900 | **done** |
-| `ta/attendance` | `analysis/attendance.py`, `canvas/attendance_check.py` | 550 | **done** (1 fix card) |
-| `ta/zybooks` | `zybooks/` | 2,050 | **done** |
-| `ta/gradeliner` | `gradeliner/` | 1,350 | **done** |
-| `ta/packettracer` | `packettracer/` | 800 | **done** |
+Both jobs sit on a shared **core** (talking to Canvas, to language
+models and to the file system), and both are reached by people
+through a **ui** (a command line and a full-screen terminal app).
 
-*ta layer integration audit (AUDIT 2, `t_43c7c39a`): all six subpackages
-ported, gate green (1587 passed), layering clean (core-only imports),
-no student-data hygiene leaks, and every LLM call traced. The attendance
-outreach send's dry-run/backup gate was fixed by `t_c837ea37` and merged on
-`main` in `b5f5114`.*
+```
+              ui        Typer command line, Textual application
+           /      \
+         ta      design     the two jobs, which never import each other
+           \      /
+             core       Canvas, auth, LLM, config, export, traffic, inbox
+```
 
-## design — building a course
+## The layering rule
 
-| Coursewright | From (COURSE_BUILDER) | Lines | Status |
-| --- | --- | --- | --- |
-| `design/diagnostics` | `scripts/diagnostic/` | 750 | **done** |
-| `design/organization` | `scripts/organization/` | 500 | **done** |
-| `design/discussions` | `scripts/discussions/` | 500 | **done** |
-| `design/dates` | `scripts/dates/` | 600 | **done** |
-| `design/publishing` | `scripts/publishing/` | 750 | **done** |
-| `design/standards` | rubric engine + bundled OSCQR + QM by reference (new) | — | **done** |
-| `design/standards` audit | Canvas-element mapping from `lib/qm_standards.py`, `scripts/diagnostic/qm_audit.py`, re-keyed to OSCQR | 600 | **done** |
-| `design/conversion` | `scripts/conversion/`, caption cantrips | 350 + | **done** (1 fix card) |
-| `design/media` | `lib/panopto_api.py`, `lib/kahoot_template.py` | 600 | **done** |
+Imports only point *down* the picture above (AGENTS.md rule 3.6):
 
-*design layer integration audit (AUDIT 4, `t_61aedb83`): all eight
-subpackages ported and tested, gate green (1721 passed, 1 deselected),
-layering clean (design imports core only), every Canvas write dry-run by
-default with backup-first, no course-material, institution-specific or QM-text hygiene
-leaks on the design surface. `design/conversion/srt_fetch.py` now uses the
-sanctioned `PanoptoClient` choke point; `t_9f5c89f0` was merged on `main` in
-`204c8b1`.
-COURSE_BUILDER inventory: `lib/logger.py`→`core/config/logger.py`,
-`lib/academic_calendar.py`→`core/config/calendar.py`,
-`lib/canvas_api.py`→`core/canvas`, the legacy course-specific targets
-module→dropped (course-specific), `scripts/verify_setup.py`→absorbed into
-the 8-stage `cantrips/verify.py` gate; all six `scripts/` phase dirs and the generic
-cantrips ported. Nothing missing.*
-
-## ui — human interfaces
-
-| Coursewright | From | Lines | Status |
-| --- | --- | --- | --- |
-| `ui/cli` | discussorator `cli/*.py` | 8,200 (with tui) | **done** — TA command groups are available under `coursewright ta`; legacy Rich menus are represented by documented compatibility routes and the Textual route. |
-| `ui/tui` | discussorator `cli/tui/` | — | **done** — live-course screens, design flow, visible traffic, and documented keyboard navigation are available in the Textual application. |
-
-COURSE_BUILDER has no interface of its own; `coursewright design`
-commands and screens are new work.
-
-## skills
-
-| Skill | From | Status |
+| Layer | May import | Must never import |
 | --- | --- | --- |
-| discussion review | new, over `ta/discussions` | **done** |
-| daily digest | discussorator `cantrips/daily_digest.py`, over `ta/discussions` | **done** |
-| five-phase course build | COURSE_BUILDER README and `.claude/rules/` | **done** |
-| unit pipeline | COURSE_BUILDER legacy course-specific unit-pipeline skill, made course-neutral | **done** |
+| `core` | the standard library and third-party packages | `ta`, `design`, `ui` |
+| `ta` | `core` | `design`, `ui` |
+| `design` | `core` | `ta`, `ui` |
+| `ui` | `core`, `ta`, `design` | nothing above it, because nothing is |
 
-## Not carried over
+Why bother?  Because each layer can then be understood, tested and
+reused on its own.  You can read `core/canvas` without knowing that a
+terminal app exists, and you can call `ta` from a notebook without
+starting one.  `tests/test_scaffold.py` reads every import in the
+source tree and fails if a layer reaches upward or sideways.
 
-- COURSE_BUILDER `materials/` (course content, 1.1 GB) and `schedules/`.
-- Course- and term-specific cantrips (76 of COURSE_BUILDER's 130) and
-  the legacy course-specific targets module.
-- `sessions/` notes and `.github/AI_LESSONS.md` from both projects.
-- discussorator `GradeLinErUpper/` and `PacketTracer/` top-level folders;
-  their reusable source implementations were ported as `ta/gradeliner` and
-  `ta/packettracer`, so the legacy top-level folder layouts were not carried
-  over.
+Two more rules make the layers useful:
 
-## Suggested port order
+- **Library code is silent** (rule 3.8).  `core`, `ta` and `design`
+  return data and raise exceptions.  Only `ui` prints, colours text or
+  asks the user a question.
+- **Three faces per capability** (rule 3.7).  Every capability is a
+  library function first.  The `coursewright` command and the agent
+  skill in `skills/` are thin wrappers that call it.
 
-1. `core/config`, `core/auth`, `core/canvas` — everything depends on these.
-2. `core/llm`, `core/export`.
-3. `ta/*`, then `ui/` — this reaches parity with discussorator.
-4. `design/*` phases onto the unified Canvas client.
-5. `skills/` and the new design screens.
+## core: shared foundations
+
+Everything that talks to the outside world, used by both halves.
+
+| Package | What it does |
+| --- | --- |
+| `core/canvas` | The one Canvas LMS client and its Pydantic models.  `safe_write.py` holds `SafeCanvasWriter`, which every Canvas write goes through: dry run by default, a JSON backup before a real write, and no silent failures (rule 3.11).  `dates.py` formats Canvas dates without the `Z` suffix (rule 3.10). |
+| `core/auth` | Finds credentials in the OS keyring, then the environment, then a file.  Secrets are handed out as masked values and are never printed.  The optional browser login lives in `browser_login.py`. |
+| `core/llm` | The one client for language-model providers, a registry of models and their prices, a cost log, and the bundled prompt files. |
+| `core/config` | Application settings, semester and term-calendar helpers, logging, and the path to the instructor's private workspace. |
+| `core/export` | Writes Markdown, CSV and Excel reports, by default into the private workspace. |
+| `core/traffic` | A small publish/subscribe bus.  Every remote round trip publishes an event here so that `ui` can show it (rule 3.16). |
+| `core/inbox` | Finds a file the instructor exported from a website, looking in the Downloads folder first.  It returns a candidate for `ui` to confirm; it never imports a file unasked (rule 3.15). |
+
+A good first read is `core/canvas/client.py`: one class, one private
+`_make_request` method that every call passes through, and one named
+public method per Canvas operation.  `docs/HOUSE_STYLE.md` section 1
+explains why it is built that way.
+
+## ta: running a live course
+
+| Package | What it does |
+| --- | --- |
+| `ta/discussions` | Analyses discussion posts, checks for near-duplicate posts, drafts instructor replies with a language model, and builds the daily digest.  Posting a reply is a separate, dry-run-by-default call. |
+| `ta/grading` | Scores participation, with or without a language model, generates feedback, and writes grades to Canvas through the safe writer. |
+| `ta/attendance` | Finds inactive students, analyses a course's activity, and prepares warning messages. |
+| `ta/zybooks` | Imports a zyBooks score report into Canvas grades. |
+| `ta/gradeliner` | Maps a publisher gradebook (Cisco NetAcad, MindTap) onto Canvas assignments and students, previews the differences, then writes grades.  Also home to honor-system credit and zeroing past-due work. |
+| `ta/packettracer` | Finds Packet Tracer assignments, checks that each submission holds the required files, and gives completeness feedback. |
+
+## design: building a course
+
+The five phases run in order; `standards`, `conversion` and `media`
+support them.
+
+| Package | What it does |
+| --- | --- |
+| `design/diagnostics` | **Phase 1.**  Audits a course shell and inventories its content.  Strictly read-only against Canvas. |
+| `design/organization` | **Phase 2.**  Renames and reorders modules and items, and standardises the gradebook. |
+| `design/discussions` | **Phase 3.**  Drafts discussion prompts with a language model, and creates them in Canvas as a separate, safe write. |
+| `design/dates` | **Phase 4.**  Applies unlock and due dates from a schedule file and checks them against the term calendar. |
+| `design/publishing` | **Phase 5.**  Announcements, syllabus, publishing content, and copying a course. |
+| `design/standards` | A rubric engine that audits a course against a quality rubric loaded from a data file.  OSCQR is bundled; Quality Matters is bundled by reference only (see Decisions). |
+| `design/conversion` | Turns Office documents, spreadsheets, PDFs and captions into course-ready text. |
+| `design/media` | Lecture video (Panopto) and quiz templates (Kahoot). |
+
+## ui: human interfaces
+
+| Package | What it does |
+| --- | --- |
+| `ui/cli` | The Typer command line.  `main.py` builds the `coursewright` command and attaches the `ta`, `design`, `auth` and `config` command groups; each other module holds one group or workflow. |
+| `ui/tui` | The Textual full-screen application, started with `coursewright tui`.  `app.py` owns navigation and shared state; each workflow is a screen in `screens/`; the live traffic log draws the events from `core/traffic`. |
+
+This is the only layer that uses Rich, Typer or Textual, and the only
+layer that prints (rule 3.9: panels, tables, spinners and progress,
+never a bare `print`).
+
+## Around the source tree
+
+| Folder | What it holds |
+| --- | --- |
+| `skills/` | One folder per capability, each with a `SKILL.md` an AI agent can load.  A skill names the command or function to call and holds no logic of its own.  `skills/README.md` lists them. |
+| `cantrips/` | Short scripts that keep long commands under 80 characters (rule 3.1).  `cantrips/verify.py` runs the full gate defined in `verify.toml`. |
+| `tests/` | Mirrors `src/coursewright/`, so the tests for `ta/zybooks` are under `tests/ta/zybooks`.  All test data is synthetic. |
+| `docs/` | Focused guides: house style, testing, auth, the user guide and the private workspace. |
+
+## Following one request through the layers
+
+Here is what happens when an instructor drafts a reply to a
+discussion post:
+
+1. `ui` collects the course and the discussion from the user.
+2. `ui` calls a function in `ta/discussions`, which asks
+   `core/canvas` for the posts and `core/llm` for a draft.
+3. Each remote round trip passes through its client's single request
+   method, which publishes a `core/traffic` event; `ui` shows it.
+4. `ta/discussions` returns the draft as data.  It has printed
+   nothing.
+5. `ui` shows the draft.  Posting it is a second call that is a dry
+   run until the user explicitly confirms it (on the command line, with
+   `--execute`).
 
 ## Decisions
 
-- **Quality rubrics.** Quality Matters text is copyrighted and its
-  public one-page standards PDF says it may not be copied without
-  written permission, so no QM wording ships here.
-  `design/standards` is a rubric engine that loads a rubric file:
+- **This is a public repository.**  Anyone can read every commit,
+  branch and pull request, so nothing private may ever be committed:
+  no student data, no course materials, no institution- or
+  course-specific code, no secrets, no Quality Matters rubric text
+  (rule 3.13).  Tests and fixtures use synthetic data only.
+- **Course work lives outside this repository.**  Materials,
+  schedules, exports and course-specific scripts live in a separate
+  private workspace whose path is set by `COURSEWRIGHT_WORKSPACE`
+  (`docs/workspace.md`).  The ignored `workspace/` folder here is
+  only a safety net.  Contact details, policy text, calendars and
+  template names come from configuration or that workspace.
+- **Quality rubrics.**  Quality Matters text is copyrighted and may
+  not be copied without written permission, so no QM wording ships
+  here.  `design/standards` loads a rubric file instead:
   - **Bundled default:** OSCQR (SUNY Online Course Quality Review),
     50 standards, CC BY 4.0, with attribution to SUNY Online.
   - **QM by reference:** standard numbers only, each linking to QM's
@@ -113,18 +158,12 @@ commands and screens are new work.
     institution can keep full QM text as `rubrics/qm-he-7.toml` in its
     private workspace, which overrides the bundled file.
   - `tests/test_rubric.py` fails if any text is added to the QM file.
-- **Course work is private and lives outside this repo.** This repo
-  stays local until it is polished: the `origin` push URL is disabled
-  on purpose.  Once public, nothing private can be in it.  Materials, schedules, exports and course-specific
-  scripts live in a separate private workspace whose path is set in
-  configuration (`COURSEWRIGHT_WORKSPACE`).  The ignored `workspace/`
-  folder here is only a safety net.
 
-## Port-time hygiene resolution
+## Where the code came from
 
-- **Student identifiers:** source prompts and fixtures were reviewed as
-  modules were ported.  The public tree uses synthetic data and rejects
-  real names, addresses, and Canvas identifiers.
-- **Templates and defaults:** only reusable template structure was ported.
-  Contact details, policy text, calendars, and template names are supplied
-  through configuration or an instructor's private workspace.
+Coursewright merges two earlier private projects: discussorator,
+which became `ta` and most of `core` and `ui`, and COURSE_BUILDER,
+which became `design`.  The move was done as a behaviour-preserving
+refactor (rule 3.5); `docs/PORTING.md` describes the method.  Course
+materials, schedules, session notes and course-specific scripts from
+those projects were deliberately left behind.
