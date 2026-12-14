@@ -1198,39 +1198,28 @@ class CourseListScreen(CoursewrightScreen):
         to avoid flicker.  On success the modal is dismissed and
         AttendanceScreen is pushed.  On failure the modal stays open in
         error state so the user can read the message before pressing Escape.
+
+        The fetch itself, and the progress filtering, are shared with the
+        attendance screen's own refresh key; see
+        ``attendance.fetch_attendance_report_showing_progress``.
         """
-        from coursewright.ta.attendance.status import check_attendance
+        # Imported inside the worker, like the screen itself, so the
+        # attendance module loads only when ``a`` is pressed.
+        from coursewright.ui.tui.screens.attendance import (
+            fetch_attendance_report_showing_progress,
+        )
 
         attendance_screen_class = find_tool_screen_class("attendance")
 
         transmission_modal = TransmissionModal("Loading attendance data from Canvas…")
         self.app.call_from_thread(self.app.push_screen, transmission_modal)
 
-        def _relay_progress(message: str) -> None:
-            """Forward milestone messages to the modal status line.
-
-            Per-page pagination messages (e.g. "page 3 (300 records)")
-            and per-discussion messages are suppressed — they fire too fast
-            and would thrash the status line.  High-level milestone messages
-            like "Loading enrolled students…" or "Indexed 1200 submissions"
-            are shown so the user knows where we are.
-            """
-            if "page " in message and "records)" in message:
-                return
-            if "Scanning discussion " in message:
-                return
-            self.app.call_from_thread(
-                transmission_modal.update_status_text,
-                escape(message),
-            )
-
         try:
-            course_id = self.app_state.current_course.id
-            canvas_client = self.app_state.canvas_client
-            report = check_attendance(
-                canvas_client,
-                course_id,
-                progress_callback=_relay_progress,
+            report = fetch_attendance_report_showing_progress(
+                app=self.app,
+                transmission_modal=transmission_modal,
+                canvas_client=self.app_state.canvas_client,
+                course_id=self.app_state.current_course.id,
             )
             # Dismiss modal then immediately push AttendanceScreen.
             # The two call_from_thread calls are queued in order on the
