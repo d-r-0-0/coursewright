@@ -16,6 +16,7 @@ six lab sections really are six different labs.
 from __future__ import annotations
 
 import csv
+import json
 from pathlib import Path
 
 from fake_canvas_server import FakeCanvasServer
@@ -174,6 +175,24 @@ def test_zybooks_import_refused_write_is_not_silent(
     result = run_coursewright([*zybooks_import_arguments(report_path), "--execute"])
 
     # The importer verifies each row after posting and reports the ones
-    # Canvas refused instead of stopping at the first, so the promise here
-    # is that the summary shows no row landed.  (It still exits 0.)
+    # Canvas refused instead of stopping at the first.  The summary shows
+    # that no row landed, and the exit code tells a wrapping script so.
     assert "Verified: 0/2" in result.output, result.output
+    assert "zyBooks import incomplete" in result.output
+    assert result.exit_code == 1, "a refused Canvas write must fail the command"
+
+
+def test_zybooks_import_refused_write_marks_json_incomplete(
+    fake_canvas, run_coursewright, contract_workspace
+) -> None:
+    report_path = arrange_chapter_two_import(fake_canvas, contract_workspace)
+    fake_canvas.refuse_writes = True
+
+    result = run_coursewright([*zybooks_import_arguments(report_path), "--execute", "--json"])
+
+    # A script reading --json gets the same answer twice: in the payload's
+    # status, and in the exit code.  The output stays parseable JSON.
+    payload = json.loads(result.output)
+    assert payload["status"] == "incomplete"
+    assert payload["verification"]["failed"] == 2
+    assert result.exit_code == 1
