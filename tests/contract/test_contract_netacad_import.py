@@ -184,4 +184,9 @@ def test_netacad_import_refused_write_is_not_silent(
         [*netacad_import_arguments(netacad_export), "--execute"], typed_input="y\n"
     )
 
-    assert result.exit_code != 0, "a refused Canvas write must fail the command"
+    assert result.exit_code == 1, "a refused Canvas write must fail the command"
+    # A clean exit, not a crash: ``typer.Exit`` surfaces as ``SystemExit``,
+    # whereas an escaped ``WriteFailedError`` would be the exception here.
+    assert isinstance(result.exception, SystemExit), result.exception
+    assert "Canvas refused a grade" in result.output
+    assert "0 of 1 grade(s) were written" in " ".join(result.output.split())
