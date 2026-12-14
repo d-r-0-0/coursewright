@@ -436,3 +436,35 @@ def test_submit_grade_refused_by_canvas_raises(client, session, tmp_path):
 
     with pytest.raises(WriteFailedError, match="backup kept"):
         writer.submit_grade(1, 5, 11, 90.0)
+
+
+def test_two_backups_in_the_same_clock_tick_both_succeed(client, session, tmp_path):
+    # Windows advances its clock in ~15 ms steps, so a fast batch of writes
+    # reads the same timestamp.  The second backup must get its own file,
+    # not abort the write and not overwrite the first backup.
+    session.request.side_effect = [
+        make_response(200, {"id": 5, "name": "Old five"}),
+        make_response(200, {"id": 5, "name": "New five"}),
+        make_response(200, {"id": 6, "name": "Old six"}),
+        make_response(200, {"id": 6, "name": "New six"}),
+    ]
+    writer = make_writer(client, tmp_path, execute=True)
+
+    first_outcome = writer.update_assignment(1, 5, {"name": "New five"})
+    second_outcome = writer.update_assignment(1, 6, {"name": "New six"})
+
+    assert first_outcome.backup_path.name == "20260304-050607-000008_update_assignment.json"
+    assert second_outcome.backup_path.name == "20260304-050607-000008_update_assignment-1.json"
+    first_backup = json.loads(first_outcome.backup_path.read_text(encoding="utf-8"))
+    second_backup = json.loads(second_outcome.backup_path.read_text(encoding="utf-8"))
+    assert first_backup["target"] == "course 1 assignment 5"
+    assert second_backup["target"] == "course 1 assignment 6"
+
+
+def test_unserialisable_payload_leaves_no_empty_backup_file(client, session, tmp_path):
+    writer = make_writer(client, tmp_path, execute=True)
+
+    with pytest.raises(BackupFailedError):
+        writer.create_page(1, {"title": "P", "body": object()})
+
+    assert list((tmp_path / "backups").glob("*.json")) == []

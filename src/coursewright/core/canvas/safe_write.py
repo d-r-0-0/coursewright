@@ -80,13 +80,17 @@ def write_backup(
     """Save one timestamped JSON backup and return its path.
 
     The file is opened exclusively so an earlier backup is never overwritten.
+    Two backups can share a timestamp -- Windows advances its clock in steps
+    of about 15 ms, so a fast batch of writes reads the same microsecond --
+    and the later one then gets a numbered name (see
+    :func:`_create_unused_backup_file`) instead of failing.
 
     Raises:
         BackupFailedError: on any filesystem or serialisation problem.
     """
     moment = now or datetime.now()  # noqa: DTZ005 - local wall-clock stamp for a file name
     safe_operation = re.sub(r"[^A-Za-z0-9_-]+", "-", operation)
-    backup_path = Path(backup_directory) / f"{moment:%Y%m%d-%H%M%S-%f}_{safe_operation}.json"
+    file_stem = f"{moment:%Y%m%d-%H%M%S-%f}_{safe_operation}"
     record = {
         "operation": operation,
         "target": target,
@@ -95,14 +99,48 @@ def write_backup(
         "state_before": state_before,
     }
     try:
-        backup_path.parent.mkdir(parents=True, exist_ok=True)
-        with backup_path.open("x", encoding="utf-8") as backup_file:
-            json.dump(record, backup_file, indent=2, ensure_ascii=False)
+        # Serialise first: a payload that cannot become JSON must not
+        # leave an empty backup file behind.
+        backup_text = json.dumps(record, indent=2, ensure_ascii=False)
+        backup_directory = Path(backup_directory)
+        backup_directory.mkdir(parents=True, exist_ok=True)
+        backup_path = _create_unused_backup_file(backup_directory, file_stem, backup_text)
     except (OSError, TypeError, ValueError) as err:
         raise BackupFailedError(
             f"Backup for {operation} on {target} failed ({err}); nothing was written to Canvas."
         ) from err
     return backup_path
+
+
+# A batch writes at most a few backups within one clock tick, so a small
+# bound is plenty; it only exists so a broken folder cannot loop forever.
+MAXIMUM_BACKUP_NAME_ATTEMPTS = 1000
+
+
+def _create_unused_backup_file(backup_directory: Path, file_stem: str, backup_text: str) -> Path:
+    """Write ``backup_text`` to a new file and return its path.
+
+    The first choice is ``<stem>.json``.  If that name is taken, the next
+    choices are ``<stem>-1.json``, ``<stem>-2.json`` and so on.  Each file
+    is opened in exclusive-create mode (``"x"``), so an existing backup is
+    never overwritten, even by another process racing for the same name.
+
+    Raises:
+        FileExistsError: every candidate name up to the bound is taken.
+        OSError: the folder cannot be written.
+    """
+    for attempt_number in range(MAXIMUM_BACKUP_NAME_ATTEMPTS):
+        name_suffix = "" if attempt_number == 0 else f"-{attempt_number}"
+        candidate_path = backup_directory / f"{file_stem}{name_suffix}.json"
+        try:
+            with candidate_path.open("x", encoding="utf-8") as backup_file:
+                backup_file.write(backup_text)
+        except FileExistsError:
+            continue
+        return candidate_path
+    raise FileExistsError(
+        f"{MAXIMUM_BACKUP_NAME_ATTEMPTS} backups named {file_stem}*.json already exist"
+    )
 
 
 class SafeCanvasWriter:
