@@ -148,6 +148,7 @@ workflow formats these values for you; do not append the suffix yourself.
 - [Gotchas](docs/gotchas.md): the common Canvas and workflow pitfalls.
 - [Testing](docs/testing.md): local verification and test conventions.
 - [Human smoke test](docs/smoke-test.md): end-to-end acceptance before real use.
+- [Releasing](docs/releasing.md): publishing a new version to PyPI.
 - [Contributing](CONTRIBUTING.md), [security](SECURITY.md), and
   [changelog](CHANGELOG.md).
 
